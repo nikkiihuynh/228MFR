@@ -123,6 +123,34 @@ Default channel order is RGB and normalization is `(pixel / 255 - 0.5) / 0.5` (`
 
 `verification/masked_pairs.txt` exists in the listing, but this implementation instead defines a custom identity-disjoint pair protocol.
 
+## 6. Mask cost and simulated mask evaluation
+This section measures what the mask costs a frozen model, and how a simulated printed lower face attack performs. Both models are pretrained and evaluated with identical pairs.
+
+### Prerequisites
+- The prepared run from Section 4 (`runs/prepared_aligned`).
+- Weights in `weights/`: `MaskInvHG_backbone.pth` and `ElasticFaceArcAug_backbone.pth`.
+- Use the same `--seed` for both models so that both pairs are identical. 
+
+### Run the evaluations
+```bash
+# MaskInv
+python face_pipeline.py --evaluate-run runs/prepared_aligned --output runs/maskinv --baseline maskinv --repo external/Masked-Face-Recognition-KD --checkpoint weights/MaskInvHG_backbone.pth --model-name MaskInv --reuse-train-overlap unmasked --reuse-max-per-identity 5 --device cpu
+# ElasticFace
+python face_pipeline.py --evaluate-run runs/prepared_aligned --output runs/elasticface --baseline maskinv --repo external/Masked-Face-Recognition-KD --checkpoint weights/ElasticFaceArcAug_backbone.pth --model-name ElasticFace-Arc --reuse-train-overlap unmasked --reuse-max-per-identity 5 --device cpu
+```
+Each run writes `baseline_results.json` with NM, MM, and NN results. 
+The NN test split should have 3,780 genuine and 3,780 impostor pairs over 243 identities in both runs. 
+
+### Run the simulated attack test
+`attack_test.py` reads a finished run above. It reuses the previous run's model, alignment, normalization, and frozen NM threshold.
+`--checkpoint` must be the same file that the run used.
+```bash
+python attack_test.py --run runs/maskinv --repo external/Masked-Face-Recognition-KD --checkpoint weights/MaskInvHG_backbone.pth --output runs/maskinv_attack
+python attack_test.py --run runs/elasticface --repo external/Masked-Face-Recognition-KD --checkpoint weights/ElasticFaceArcAug_backbone.pth --output runs/elasticface_attack
+```
+For each test victim, it pastes the victim's unmasked lower face over a different person's masked photo, and scores the result against the victim's unmasked reference.
+Output: `attack_results.json`, `attack_pairs_scores.csv`, and `attack_examples.png` (victim reference, attacker's masked photo, and composite), each within the respective model's attack directory.
+**This is a digital composite rather than a physical print or replay attack.**
 ## References and licensing
 
 1. Huber, M., Boutros, F., Kirchbuchner, F., and Damer, N. *Mask-invariant Face Recognition through Template-level Knowledge Distillation*. FG 2021. DOI: [10.1109/FG52635.2021.9667081](https://doi.org/10.1109/FG52635.2021.9667081). [Paper](https://arxiv.org/abs/2112.05646).

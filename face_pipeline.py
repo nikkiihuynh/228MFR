@@ -619,7 +619,8 @@ def load_maskinv(args) -> tuple[Any, dict]:
     state = {key.removeprefix("module."): value for key, value in state.items()}
     model.load_state_dict(state, strict=True)
     model.eval().to(args.device)
-    return model, {"method": "MaskInv frozen IResNet-100 + cosine similarity", "upstream": git_state(repo),
+    #return model, {"method": "MaskInv frozen IResNet-100 + cosine similarity", "upstream": git_state(repo),
+    return model, {"method": f"{getattr(args, 'model_name', 'MaskInv')} frozen IResNet-100 + cosine similarity",
                    "backbone_sha256": sha256_file(backbone_file), "checkpoint_sha256": sha256_file(args.checkpoint),
                    "checkpoint_name": args.checkpoint.name, "alignment": args.alignment,
                    "normalization": args.normalization, "channel_order": args.channel_order,
@@ -707,9 +708,36 @@ def pixel_pca_embeddings(frame: pd.DataFrame, out: Path, args) -> tuple[pd.DataF
                                   "training": "train-only unsupervised PCA; calibration-only threshold fitting"}
 
 
+
 # ============================================================================
 # IV-B. Deterministic, bounded, identity-balanced verification-pair sampling
 # ============================================================================
+# added 11/28
+def reuse_train_overlap_for_eval(frame: pd.DataFrame, mode: str, max_per_identity: int = 0) -> pd.DataFrame:
+    """ For evaluation only, allow train identities that overlap with verification to be used for evaluation. 
+    The models are frozen and pretrained, so nothing is fitted on these images and reusing them as extra 
+    evaluation samples is not training leakage. Each reused image joins calibration / test split of its 
+    verification identity, so assert_disjoint still holds. mode 'unmasked' adds only unmasked photos
+    (enables NN) and 'all' adds both.
+    """
+    if mode == "none":
+        return frame
+    frame = frame.copy()
+    if "source" not in frame:
+        frame["source"] = frame["origin"]
+    verification = frame[(frame.origin == "verification") & frame.split.isin(["calibration", "test"])]
+    identity_split = verification.groupby("identity").split.first()
+    wanted = ((frame.origin == "train") & (frame.reason == "train_identity_in_verification"))
+    if mode == "unmasked":
+        wanted &= frame.condition == "unmasked"
+    if max_per_identity > 0: # bound CNN inference time -- keep a stable subset per identity and condition
+        keep = frame[wanted].sort_values("sample_id").groupby(["identity", "condition"]).head(max_per_identity).index
+        wanted = wanted & frame.index.isin(keep)
+    frame.loc[wanted, "split"] = frame.loc[wanted, "identity"].map(identity_split)
+    frame.loc[wanted, ["status", "reason", "source"]] = ["ok", "reused_train_for_eval_only", "train_reused"]
+    assert_disjoint(frame)
+    return frame
+
 def sample_pairs(frame: pd.DataFrame, split: str, scenario: str, seed: int,
                  per_identity: int, maximum: int) -> tuple[pd.DataFrame, dict]:
     """Create capped genuine and balanced impostor pairs without quadratic lists.
@@ -1047,6 +1075,8 @@ def build_report(out: Path, summary: dict, result: dict, metadata: dict) -> None
 def parser() -> argparse.ArgumentParser:
     """Define all options in one documented CLI; a fresh output directory is required."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    p.add_argument("--model-name", default="MaskInv", help="Label recorded in results")
+    p.add_argument("--reuse-train-overlap", choices=["none", "unmasked", "all"], default="none", help="Evaluation-only: reuse train photos of verification identities (unmasked enables NN)")
     p.add_argument("--data-root", type=Path, help="Dataset containing train/ and verification/")
     p.add_argument("--output", type=Path, required=True, help="New output directory; existing directories are never overwritten")
     p.add_argument("--structure", type=Path, help="Optional TREE /F listing; alone produces listing-only inventory")
@@ -1068,6 +1098,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--channel-order", choices=["RGB", "BGR"], default="RGB")
     p.add_argument("--flip-test", action="store_true", help="Sum original and flipped embeddings before unit normalization")
     p.add_argument("--target-far", type=float, default=0.01)
+    p.add_argument("--reuse-max-per-identity", type=int, default=0, help="Cap reused train images per identity and condition (0 = no cap)")
     p.add_argument("--scenarios", nargs="+", choices=list(CONDITIONS), default=["NM", "MM", "NN"])
     p.add_argument("--pairs-per-identity", type=int, default=20)
     p.add_argument("--max-pairs-per-class", type=int, default=10000)
@@ -1171,7 +1202,17 @@ def main(argv=None) -> int:
     write_json(out / "run_config.json", config)
     if args.baseline == "maskinv" and args.alignment == "pad":
         LOGGER.warning("Padding does not align faces. Treat pad-mode model results as a preprocessing ablation, not an aligned MaskInv reference.")
+
     # Both embedding extractors resolve cached images through the prepared run.
+    # added 11/28/26
+    if args.reuse_train_overlap != "none":
+        frame = reuse_train_overlap_for_eval(frame, args.reuse_train_overlap, args.reuse_max_per_identity)
+        frame.to_csv(out / "manifest_eval.csv", index=False)
+        frame[frame.source == "train_reused"][["identity", "folder", "relative_path", "condition", "split"]].to_csv(
+            out / "reused_train_audit.csv", index=False)
+        LOGGER.warning("Reusing %d train images for evaluation only; audit reused_train_audit.csv", 
+                        int((frame.source == "train_reused").sum()))
+    # addition ends here
     result = evaluate_baseline(frame, out, args)
     build_report(out, summary, result, metadata)
     LOGGER.info("Complete: %s", out / "report.html")
