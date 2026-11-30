@@ -17,6 +17,7 @@ import json
 import subprocess
 import hashlib
 
+from logger import *
 
 # region: global constants
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}

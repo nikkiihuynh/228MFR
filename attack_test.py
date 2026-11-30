@@ -15,6 +15,7 @@ import torch
 from PIL import Image
 
 import face_pipeline as fp
+from baseline_embeddings import *
 
 LOGGER = logging.getLogger("attack")
 

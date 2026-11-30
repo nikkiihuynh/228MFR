@@ -3,7 +3,6 @@ Perform quality diagnostics.
 """
 
 # region: imports
-import numpy as np
 import pandas as pd
 
 from utils import *

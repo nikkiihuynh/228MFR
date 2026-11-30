@@ -3,16 +3,12 @@
 # region: imports
 import os
 import warnings
-import numpy as np
 import pandas as pd
 
 from collections import defaultdict
-from pathlib import Path
-from PIL import Image, ImageOps
 from scipy.ndimage import laplace
 from utils import *
 from preprocess import *
-from logger import *
 # endregion
 
 def audit_images(frame: pd.DataFrame, root: Path, out: Path, args) -> pd.DataFrame:
