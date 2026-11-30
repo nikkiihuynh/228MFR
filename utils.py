@@ -17,7 +17,13 @@ import json
 import subprocess
 import hashlib
 
+
+# region: global constants
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
+FEATURES = ["width", "height", "aspect_ratio", "brightness", "contrast", "entropy", "sharpness", "dark_fraction", "bright_fraction"]
+CONDITIONS = {"NM": ("unmasked", "masked"), "MM": ("masked", "masked"), "NN": ("unmasked", "unmasked")}
 CAPTIONS: dict[str, str] = {}
+# endregion
 
 def write_json(path: Path, value: Any) -> None:
     """Write strict JSON: NaN/Infinity are forbidden to prevent ambiguous metrics."""

@@ -21,7 +21,6 @@ import os
 from pathlib import Path
 import platform
 import random
-import re
 import subprocess
 import sys
 from typing import Any
@@ -38,198 +37,9 @@ from sklearn.metrics import auc, roc_curve
 from logger import *
 from utils import *
 from audit import *
-
+from identity_parser import *
+from data_split import *
 # endregion
-
-# region: global constants
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
-FEATURES = ["width", "height", "aspect_ratio", "brightness", "contrast", "entropy", "sharpness", "dark_fraction", "bright_fraction"]
-CONDITIONS = {"NM": ("unmasked", "masked"), "MM": ("masked", "masked"), "NN": ("unmasked", "unmasked")}
-
-# endregion
-
-# ============================================================================
-# II-A. Input schema, identity parsing, and structure-only inventory
-# ============================================================================
-def canonical_identity(origin: str, folder: str, aliases: dict) -> str:
-    """Apply explicit aliases first, then the documented verification-name rule.
-
-    '00_0001_tankai_07' -> 'tankai'. Prefix/suffix meanings are NOT inferred.
-    """
-    if (origin, folder) in aliases:
-        return aliases[(origin, folder)]
-    match = re.fullmatch(r"\d+_\d+_(.+)_\d+", folder) if origin == "verification" else None
-    return (match.group(1) if match else folder).strip().casefold()
-
-
-def read_aliases(path: Path | None) -> dict:
-    """Read origin,folder,identity CSV; reject ambiguous mappings."""
-    if path is None:
-        return {}
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
-    if not {"origin", "folder", "identity"}.issubset(frame):
-        raise ValueError("Alias CSV needs origin,folder,identity columns")
-    result = {}
-    for row in frame.itertuples():
-        key = (row.origin, row.folder)
-        identity = row.identity.strip().casefold()
-        if row.origin not in {"train", "verification"} or not identity:
-            raise ValueError(f"Invalid identity alias: {key}")
-        if key in result and result[key] != identity:
-            raise ValueError(f"Conflicting alias: {key}")
-        result[key] = identity
-    return result
-
-
-def structure_inventory(path: Path, out: Path, aliases: dict) -> dict:
-    """Parse Windows TREE /F text without assuming its filenames are decodable.
-
-    Counts are listing-derived, NOT counts of valid images. Empty directories are
-    included. The live image audit remains authoritative for all real results.
-    """
-    stack: list[str] = []
-    records = []
-    folders = []
-    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-        match = re.match(r"^(.*?)[+\\]---(.*)$", line)
-        if match:
-            depth = len(match.group(1)) // 4
-            stack = stack[:depth] + [match.group(2)]
-            if depth == 2 and stack[0] in {"train", "verification"}:
-                folders.append({"origin": stack[0], "branch": stack[1], "folder": stack[2],
-                                "identity": canonical_identity(stack[0], stack[2], aliases)})
-        else:
-            name = line.strip(" |\t")
-            if len(stack) == 3 and Path(name).suffix.lower() in IMAGE_EXTENSIONS:
-                records.append({"origin": stack[0], "branch": stack[1], "folder": stack[2],
-                                "condition": "unmasked" if (stack[1] == "unmasked" or Path(name).stem.casefold() == "unmasked") else "masked"})
-    f = pd.DataFrame(folders)
-    r = pd.DataFrame(records)
-    if f.empty or r.empty:
-        raise ValueError("No recognized TREE /F dataset structure found")
-    train = set(f.loc[f.origin == "train", "identity"])
-    verify = set(f.loc[f.origin == "verification", "identity"])
-    result = {"source": str(path), "evidence": "directory listing only; image content not available",
-              "image_entries": r.groupby(["origin", "branch"]).size().to_dict(),
-              "folder_counts": f.groupby(["origin", "branch"]).size().to_dict(),
-              "train_identity_names": len(train), "verification_identity_names": len(verify),
-              "provisional_overlapping_identity_names": sorted(train & verify),
-              "decoding_warning": "Replacement characters may occur in legacy Windows filenames."}
-    # JSON object keys must be strings, whereas groupby creates tuple keys.
-    for key in ["image_entries", "folder_counts"]:
-        result[key] = {"/".join(k): int(v) for k, v in result[key].items()}
-    out.mkdir(parents=True, exist_ok=True)
-    write_json(out / "structure_inventory.json", result)
-    f.to_csv(out / "structure_identity_mapping.csv", index=False)
-    return result
-
-
-def scan_dataset(root: Path, aliases: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load exactly train/{masked,unmasked}/ID and verification/masked_whn/ID.
-
-    Numbered verification files are assumed masked; 'unmasked.*' is unmasked.
-    Unknown files and empty folders are logged, never silently counted as images.
-    Unicode paths are preserved; basenames are never used as unique identifiers.
-    """
-    rows, issues = [], []
-    branches = [("train", "masked", root / "train" / "masked"),
-                ("train", "unmasked", root / "train" / "unmasked"),
-                ("verification", None, root / "verification" / "masked_whn")]
-    for origin, branch_condition, branch in branches:
-        if not branch.is_dir():
-            raise ValueError(f"Required directory missing: {branch}")
-        for folder in sorted(branch.iterdir()):
-            if not folder.is_dir():
-                issues.append({"path": folder.relative_to(root).as_posix(), "issue": "unexpected_branch_file"})
-                continue
-            files = sorted(folder.iterdir())
-            found = 0
-            for path in files:
-                rel = path.relative_to(root).as_posix()
-                if not path.is_file() or path.suffix.lower() not in IMAGE_EXTENSIONS:
-                    issues.append({"path": rel, "issue": "unsupported_file_or_nested_directory"})
-                    continue
-                condition = branch_condition or ("unmasked" if path.stem.casefold() == "unmasked" else "masked")
-                rows.append({"sample_id": hashlib.sha256(rel.encode("utf-8")).hexdigest()[:24],
-                             "relative_path": rel, "origin": origin, "folder": folder.name,
-                             "identity": canonical_identity(origin, folder.name, aliases),
-                             "condition": condition, "session": "unknown", "extension": path.suffix.lower()})
-                found += 1
-            if not found:
-                issues.append({"path": folder.relative_to(root).as_posix(), "issue": "empty_identity_folder"})
-    if not rows:
-        raise ValueError("Dataset contains no supported image files")
-    return pd.DataFrame(rows), pd.DataFrame(issues, columns=["path", "issue"])
-
-
-# ============================================================================
-# II-C. Identity-disjoint train/calibration/test split and quality diagnostics
-# ============================================================================
-def assign_splits(frame: pd.DataFrame, seed: int, calibration_fraction: float) -> pd.DataFrame:
-    """Purge train identities seen in verification; split verification by identity.
-
-    Hold out all verification identities, even ones with rejected images. This
-    prevents future restoration of a failed image from introducing hidden leakage.
-    At least four usable verification identities are required for pair metrics.
-    """
-    frame = frame.copy()
-    frame["split"] = "excluded"
-    verification_ids = set(frame.loc[frame.origin == "verification", "identity"])
-    train_ok = (frame.origin == "train") & (frame.status == "ok")
-    overlap = train_ok & frame.identity.isin(verification_ids)
-    frame.loc[overlap, ["status", "reason"]] = ["excluded", "train_identity_in_verification"]
-    frame.loc[(frame.origin == "train") & (frame.status == "ok"), "split"] = "train"
-    usable = sorted(frame.loc[(frame.origin == "verification") & (frame.status == "ok"), "identity"].unique())
-    np.random.default_rng(seed).shuffle(usable)
-    if len(usable) < 4:
-        raise ValueError("Need >=4 usable verification identities for disjoint calibration/test pair sets")
-    n_calibration = min(len(usable) - 2, max(2, round(len(usable) * calibration_fraction)))
-    calibration = set(usable[:n_calibration])
-    for identity in usable:
-        select = (frame.origin == "verification") & (frame.status == "ok") & (frame.identity == identity)
-        frame.loc[select, "split"] = "calibration" if identity in calibration else "test"
-    assert_disjoint(frame)
-    return frame
-
-
-def assert_disjoint(frame: pd.DataFrame) -> None:
-    """Fail immediately if any identity/hash occurs in two model partitions."""
-    used = frame[frame.split != "excluded"]
-    for column in ["identity", "file_sha256", "pixel_sha256", "processed_sha256"]:
-        if column not in used:
-            continue
-        if (used.groupby(column).split.nunique() > 1).any():
-            raise ValueError(f"Cross-split leakage detected by {column}")
-
-
-def quality_tables(frame: pd.DataFrame, out: Path) -> dict:
-    """Write missingness, IQR outliers and per-identity counts for the report."""
-    frame.isna().sum().rename("missing_count").to_csv(out / "missing_values.csv")
-    valid = frame[frame.status == "ok"]
-    outliers = []
-    for column in FEATURES:
-        if column not in valid or valid[column].dropna().empty:
-            continue
-        q1, q3 = valid[column].quantile([0.25, 0.75])
-        low, high = q1 - 1.5 * (q3 - q1), q3 + 1.5 * (q3 - q1)
-        for row in valid[(valid[column] < low) | (valid[column] > high)].itertuples():
-            outliers.append({"sample_id": row.sample_id, "feature": column, "value": getattr(row, column), "lower": low, "upper": high})
-    pd.DataFrame(outliers, columns=["sample_id", "feature", "value", "lower", "upper"]).to_csv(out / "iqr_outliers.csv", index=False)
-    counts = frame.groupby(["origin", "identity", "condition", "status", "split"]).size().rename("samples").reset_index()
-    counts.to_csv(out / "identity_counts.csv", index=False)
-    frame[["origin", "folder", "identity"]].drop_duplicates().sort_values(["identity", "origin"]).to_csv(out / "identity_mapping.csv", index=False)
-    result = {"scanned_images": len(frame), "status_counts": {str(k): int(v) for k, v in frame.status.value_counts().items()},
-              "retained_split_counts": {}, "sessions": "unknown", "outlier_rows": len(outliers),
-              "identity_names_are_provisional": True,
-              "limitations": ["No demographic, session, spoof/live, or provenance labels inferred from faces or filenames.",
-                              "Exact duplicate checks do not establish absence of near duplicates or mislabeled identities.",
-                              "Pretrained-model training identities may overlap this dataset; their overlap is unknown."]}
-    for split, group in frame[frame.split != "excluded"].groupby("split"):
-        result["retained_split_counts"][split] = {"images": len(group), "identities": int(group.identity.nunique()),
-                                                  "conditions": {str(k): int(v) for k, v in group.condition.value_counts().items()}}
-    write_json(out / "data_summary.json", result)
-    return result
-
 
 # ============================================================================
 # III. EDA: quality distributions, feature relationships, balance and examples
@@ -772,11 +582,6 @@ def evaluate_baseline(frame: pd.DataFrame, out: Path, args) -> dict:
     if not any(item["status"] == "evaluated" for item in result["scenarios"].values()):
         raise ValueError("No scenario could be evaluated; inspect baseline_results.json and pair coverage")
     return result
-
-
-
-
-
 
 # ============================================================================
 # I-IV. Reviewable report scaffold and end-user CLI
