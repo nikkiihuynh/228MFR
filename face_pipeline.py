@@ -6,15 +6,16 @@ The CLI also provides a structure-only inventory and an optional pixel/PCA sanit
 baseline. The requested MaskInv baseline always requires real pretrained weights;
 there is no random-model fallback. See README.md for assumptions and commands.
 """
+
+# region: imports
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter
 import hashlib
 import importlib.util
 import itertools
 import json
-import logging
 import math
 import os
 from pathlib import Path
@@ -24,7 +25,6 @@ import re
 import subprocess
 import sys
 from typing import Any
-import warnings
 
 import matplotlib
 matplotlib.use("Agg")  # Works on headless servers and Windows without a GUI.
@@ -32,16 +32,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from PIL import Image, ImageOps
-from scipy.ndimage import laplace
 from sklearn.decomposition import PCA
 from sklearn.metrics import auc, roc_curve
 
+from logger import *
 from utils import *
+from audit import *
 
-LOGGER = logging.getLogger("faces")
+# endregion
+
+# region: global constants
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
 FEATURES = ["width", "height", "aspect_ratio", "brightness", "contrast", "entropy", "sharpness", "dark_fraction", "bright_fraction"]
 CONDITIONS = {"NM": ("unmasked", "masked"), "MM": ("masked", "masked"), "NN": ("unmasked", "unmasked")}
+
+# endregion
 
 # ============================================================================
 # II-A. Input schema, identity parsing, and structure-only inventory
@@ -155,192 +160,6 @@ def scan_dataset(root: Path, aliases: dict) -> tuple[pd.DataFrame, pd.DataFrame]
     if not rows:
         raise ValueError("Dataset contains no supported image files")
     return pd.DataFrame(rows), pd.DataFrame(issues, columns=["path", "issue"])
-
-
-# ============================================================================
-# II-B. Image integrity, quality measurements, cropping/alignment, and caching
-# ============================================================================
-def image_statistics(image: Image.Image) -> dict:
-    """Measure original oriented RGB image; sharpness is a proxy, not face quality.
-
-    Gray intensity is in [0,1]. Laplacian variance is computed after resizing the
-    gray image to 112x112, reducing resolution confounding across conditions.
-    """
-    gray_image = image.convert("L")
-    gray = np.asarray(gray_image, dtype=np.float32) / 255.0
-    histogram = np.bincount(np.asarray(gray_image).ravel(), minlength=256).astype(float)
-    probability = histogram[histogram > 0] / histogram.sum()
-    small = np.asarray(gray_image.resize((112, 112), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
-    w, h = image.size
-    return {"width": w, "height": h, "aspect_ratio": w / h,
-            "brightness": float(gray.mean()), "contrast": float(gray.std()),
-            "entropy": float(-(probability * np.log2(probability)).sum()),
-            "sharpness": float(laplace(small).var()),
-            "dark_fraction": float((gray < 0.05).mean()),
-            "bright_fraction": float((gray > 0.95).mean())}
-
-
-def make_aligner(mode: str, device: str):
-    """Optional five-point MTCNN similarity alignment; no detection fallback.
-
-    MTCNN detection alone is not alignment: eyes/nose/mouth landmarks are fitted
-    to a standard 112x112 face template with a rotation+scale+translation.
-    """
-    if mode != "mtcnn":
-        return None
-    try:
-        from facenet_pytorch import MTCNN
-    except ImportError as exc:
-        raise RuntimeError("MTCNN mode needs torch, torchvision and facenet-pytorch; see README") from exc
-    return MTCNN(keep_all=True, device=device)
-
-
-def similarity_align(image: Image.Image, landmarks: np.ndarray) -> Image.Image:
-    """Fit an orientation-preserving similarity transform via SVD (Umeyama).
-
-    Pillow needs the inverse output-to-input affine map. Reject degenerate
-    landmark geometry instead of manufacturing an aligned crop.
-    """
-    source = np.asarray(landmarks, dtype=np.float64)
-    target = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
-                       [41.5493, 92.3655], [70.7299, 92.2041]], dtype=np.float64)
-    source_mean, target_mean = source.mean(0), target.mean(0)
-    x, y = source - source_mean, target - target_mean
-    variance = float((x * x).sum() / len(x))
-    if variance < 1e-10 or not np.isfinite(source).all():
-        raise ValueError("degenerate_face_landmarks")
-    u, singular, vt = np.linalg.svd(y.T @ x / len(x))
-    correction = np.eye(2)
-    correction[-1, -1] = np.linalg.det(u @ vt)
-    rotation = u @ correction @ vt
-    scale = float((singular * np.diag(correction)).sum() / variance)
-    matrix = np.eye(3)
-    matrix[:2, :2] = scale * rotation
-    matrix[:2, 2] = target_mean - matrix[:2, :2] @ source_mean
-    inverse = np.linalg.inv(matrix)
-    return image.transform((112, 112), Image.Transform.AFFINE, tuple(inverse[:2].ravel()), Image.Resampling.BICUBIC)
-
-
-def preprocess_image(image: Image.Image, mode: str, aligner, multiple_faces: str) -> tuple[Image.Image, dict]:
-    """Return RGB 112x112 and auditable transformation metadata.
-
-    pad: aspect-preserving letterbox, no alignment claim.
-    prealigned: require 112x112 input and trust documented prior alignment.
-    mtcnn: detect + five-point alignment; reject failures/multiple faces by default.
-    """
-    meta = {"face_count": None, "face_confidence": None}
-    if mode == "prealigned":
-        if image.size != (112, 112):
-            raise ValueError("prealigned_input_must_be_112x112")
-        return image, meta
-    if mode == "pad":
-        return ImageOps.pad(image, (112, 112), method=Image.Resampling.LANCZOS, color=(0, 0, 0)), meta
-    boxes, probs, landmarks = aligner.detect(image, landmarks=True)
-    if boxes is None or len(boxes) == 0:
-        raise ValueError("face_not_detected")
-    if len(boxes) > 1 and multiple_faces == "reject":
-        raise ValueError("multiple_faces_detected")
-    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    index = int(np.argmax(area))
-    if not np.isfinite(probs[index]) or probs[index] < 0.9:
-        raise ValueError("face_confidence_below_0.9")
-    meta = {"face_count": int(len(boxes)), "face_confidence": float(probs[index])}
-    return similarity_align(image, landmarks[index]), meta
-
-
-def audit_images(frame: pd.DataFrame, root: Path, out: Path, args) -> pd.DataFrame:
-    """Decode every image, quarantine bad inputs, and save lossless processed PNGs.
-
-    Originals are never edited. Missingness is an audit statistic; no fabricated
-    identity/condition/image values are imputed. Very dark or blurred images are
-    flagged for review, retained by default to avoid selective evaluation bias.
-    """
-    aligner = make_aligner(args.alignment, args.device)
-    cache = out / "processed"
-    cache.mkdir()
-    records = []
-    for index, row in enumerate(frame.to_dict("records")):
-        record = {**row, "status": "ok", "reason": "", "processed_path": ""}
-        try:
-            path = root / row["relative_path"]
-            record["file_sha256"] = sha256_file(path)
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", Image.DecompressionBombWarning)
-                with Image.open(path) as handle:
-                    if getattr(handle, "n_frames", 1) != 1:
-                        raise ValueError("animated_or_multiframe_image")
-                    handle.load()  # Strict decoder; do not enable LOAD_TRUNCATED_IMAGES.
-                    record["source_mode"] = handle.mode
-                    image = ImageOps.exif_transpose(handle).convert("RGB")
-            record.update(image_statistics(image))
-            record["pixel_sha256"] = pixel_hash(image)
-            if min(image.size) < args.min_side:
-                raise ValueError("image_below_minimum_side")
-            transformed, meta = preprocess_image(image, args.alignment, aligner, args.multiple_faces)
-            record.update(meta)
-            record["processed_sha256"] = pixel_hash(transformed)
-            target = cache / f"{row['sample_id']}.png"
-            transformed.save(target)
-            record["processed_path"] = target.relative_to(out).as_posix()
-        except (OSError, ValueError, RuntimeError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-            record.update(status="rejected", reason=f"{type(exc).__name__}: {exc}")
-        records.append(record)
-        if (index + 1) % 500 == 0:
-            LOGGER.info("Audited %d/%d images", index + 1, len(frame))
-    return pd.DataFrame(records)
-
-
-def quarantine_duplicates(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Find raw/decoded/processed exact duplicates; quarantine conflicting labels.
-
-    Build duplicate components across all three hashes. A component may contain
-    different raw files that become identical after preprocessing. If identity OR
-    mask labels conflict, all component members are quarantined for manual review.
-    Otherwise prefer verification over training and retain one stable representative.
-    Near duplicates require human review; this is not a perceptual deduplicator.
-    """
-    frame = frame.copy()
-    active = list(frame.index[frame.status == "ok"])
-    parent = {i: i for i in active}
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-    def union(a, b):
-        a, b = find(a), find(b)
-        if a != b:
-            parent[b] = a
-    for column in ["file_sha256", "pixel_sha256", "processed_sha256"]:
-        if column not in frame:
-            continue
-        first = {}
-        for i in active:
-            value = frame.at[i, column]
-            if pd.isna(value):
-                continue
-            if value in first:
-                union(first[value], i)
-            else:
-                first[value] = i
-    groups = defaultdict(list)
-    for i in active:
-        groups[find(i)].append(i)
-    details = []
-    for members in groups.values():
-        if len(members) < 2:
-            continue
-        group = frame.loc[members]
-        conflict = group.identity.nunique() > 1 or group.condition.nunique() > 1
-        winner = None if conflict else sorted(members, key=lambda i: (frame.at[i, "origin"] != "verification", frame.at[i, "relative_path"]))[0]
-        component_id = min(group.sample_id)
-        for i in members:
-            details.append({"duplicate_group": component_id, "sample_id": frame.at[i, "sample_id"],
-                            "relative_path": frame.at[i, "relative_path"], "label_conflict": conflict,
-                            "retained": i == winner})
-            if i != winner:
-                frame.loc[i, ["status", "reason"]] = ["quarantined", "duplicate_label_conflict" if conflict else "exact_duplicate"]
-    return frame, pd.DataFrame(details, columns=["duplicate_group", "sample_id", "relative_path", "label_conflict", "retained"])
 
 
 # ============================================================================
@@ -955,6 +774,10 @@ def evaluate_baseline(frame: pd.DataFrame, out: Path, args) -> dict:
     return result
 
 
+
+
+
+
 # ============================================================================
 # I-IV. Reviewable report scaffold and end-user CLI
 # ============================================================================
@@ -993,132 +816,288 @@ def build_report(out: Path, summary: dict, result: dict, metadata: dict) -> None
 
 def parser() -> argparse.ArgumentParser:
     """Define all options in one documented CLI; a fresh output directory is required."""
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--model-name", default="MaskInv", help="Label recorded in results")
-    p.add_argument("--reuse-train-overlap", choices=["none", "unmasked", "all"], default="none", help="Evaluation-only: reuse train photos of verification identities (unmasked enables NN)")
-    p.add_argument("--data-root", type=Path, help="Dataset containing train/ and verification/")
-    p.add_argument("--output", type=Path, required=True, help="New output directory; existing directories are never overwritten")
-    p.add_argument("--structure", type=Path, help="Optional TREE /F listing; alone produces listing-only inventory")
-    p.add_argument("--evaluate-run", type=Path, help="Reuse an existing prepared run in a new output directory")
-    p.add_argument("--metadata", type=Path, help="Verified dataset provenance JSON")
-    p.add_argument("--aliases", type=Path, help="Audited origin,folder,identity CSV")
-    p.add_argument("--alignment", choices=["pad", "mtcnn", "prealigned"], default="pad")
-    p.add_argument("--multiple-faces", choices=["reject", "largest"], default="reject")
-    p.add_argument("--min-side", type=int, default=16)
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--calibration-fraction", type=float, default=0.3)
-    p.add_argument("--baseline", choices=["none", "maskinv", "pixel-pca"], default="none")
-    p.add_argument("--repo", type=Path, help="Local clone of official Masked-Face-Recognition-KD repository")
-    p.add_argument("--checkpoint", type=Path, help="Official pretrained MaskInv backbone state dictionary")
-    p.add_argument("--device", default="cpu", help="Torch device: cpu, cuda, cuda:0, ...")
-    p.add_argument("--batch-size", type=int, default=32)
-    p.add_argument("--torch-threads", type=int, default=1)
-    p.add_argument("--normalization", choices=["half", "arcface128"], default="half")
-    p.add_argument("--channel-order", choices=["RGB", "BGR"], default="RGB")
-    p.add_argument("--flip-test", action="store_true", help="Sum original and flipped embeddings before unit normalization")
-    p.add_argument("--target-far", type=float, default=0.01)
-    p.add_argument("--reuse-max-per-identity", type=int, default=0, help="Cap reused train images per identity and condition (0 = no cap)")
-    p.add_argument("--scenarios", nargs="+", choices=list(CONDITIONS), default=["NM", "MM", "NN"])
-    p.add_argument("--pairs-per-identity", type=int, default=20)
-    p.add_argument("--max-pairs-per-class", type=int, default=10000)
-    p.add_argument("--pca-components", type=int, default=64)
-    p.add_argument("--pca-fit-cap", type=int, default=5000)
+
+    p.add_argument("--model-name", 
+                   default="MaskInv", 
+                   help="Label recorded in results")
+
+    p.add_argument("--reuse-train-overlap", 
+                   choices=["none", "unmasked", "all"], 
+                   default="none", 
+                   help="Evaluation-only: reuse train photos of verification identities (unmasked enables NN)")
+    
+    p.add_argument("--data-root", 
+                   type=Path, 
+                   help="Dataset containing train/ and verification/")
+
+    p.add_argument("--output", 
+                   type=Path, 
+                   required=True, 
+                   help="New output directory; existing directories are never overwritten")
+    
+    p.add_argument("--structure", 
+                   type=Path, 
+                   help="Optional TREE /F listing; alone produces listing-only inventory")
+
+    p.add_argument("--evaluate-run", 
+                   type=Path, 
+                   help="Reuse an existing prepared run in a new output directory")
+    
+    p.add_argument("--metadata", 
+                   type=Path, 
+                   help="Verified dataset provenance JSON")
+
+    p.add_argument("--aliases", 
+                   type=Path, 
+                   help="Audited origin,folder,identity CSV")
+
+    p.add_argument("--alignment", 
+                   choices=["pad", "mtcnn", "prealigned"], 
+                   default="pad")
+
+    p.add_argument("--multiple-faces", 
+                   choices=["reject", "largest"], 
+                   default="reject")
+
+    p.add_argument("--min-side", 
+                   type=int, 
+                   default=16)
+
+    p.add_argument("--seed", 
+                   type=int, 
+                   default=42)
+
+    p.add_argument("--calibration-fraction", 
+                   type=float, 
+                   default=0.3)
+
+    p.add_argument("--baseline", 
+                   choices=["none", "maskinv", "pixel-pca"], 
+                   default="none")
+
+    p.add_argument("--repo", 
+                   type=Path, 
+                   help="Local clone of official Masked-Face-Recognition-KD repository")
+    
+    p.add_argument("--checkpoint", 
+                   type=Path, 
+                   help="Official pretrained MaskInv backbone state dictionary")
+    
+    p.add_argument("--device", 
+                   default="cpu", 
+                   help="Torch device: cpu, cuda, cuda:0, ...")
+    
+    p.add_argument("--batch-size", 
+                   type=int, 
+                   default=32)
+    
+    p.add_argument("--torch-threads", 
+                   type=int, 
+                   default=1)
+    
+    p.add_argument("--normalization", 
+                   choices=["half", "arcface128"], 
+                   default="half")
+    
+    p.add_argument("--channel-order", 
+                   choices=["RGB", "BGR"], 
+                   default="RGB")
+    
+    p.add_argument("--flip-test", 
+                   action="store_true", 
+                   help="Sum original and flipped embeddings before unit normalization")
+    
+    p.add_argument("--target-far", 
+                   type=float, 
+                   default=0.01)
+    
+    p.add_argument("--reuse-max-per-identity", 
+                   type=int, 
+                   default=0, 
+                   help="Cap reused train images per identity and condition (0 = no cap)")
+    
+    p.add_argument("--scenarios", 
+                   nargs="+", 
+                   choices=list(CONDITIONS), 
+                   default=["NM", "MM", "NN"])
+    
+    p.add_argument("--pairs-per-identity", 
+                   type=int, 
+                   default=20)
+    
+    p.add_argument("--max-pairs-per-class", 
+                   type=int, 
+                   default=10000)
+    
+    p.add_argument("--pca-components", 
+                   type=int, 
+                   default=64)
+    
+    p.add_argument("--pca-fit-cap", 
+                   type=int, 
+                   default=5000)
+
     return p
 
 
 def main(argv=None) -> int:
     """Run listing inventory, preprocessing/EDA, or evaluation of a prepared run."""
+
     import shutil
+    
+    # parse arguments, check argument validity
+
     args = parser().parse_args(argv)
     CAPTIONS.clear()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    
     if not 0 < args.calibration_fraction < 1 or not 0 <= args.target_far < 1:
         raise ValueError("Calibration fraction must be in (0,1) and target FAR in [0,1)")
-    for value in [args.min_side, args.batch_size, args.pairs_per_identity, args.max_pairs_per_class,
-                  args.pca_components, args.pca_fit_cap, args.torch_threads]:
+    
+    for value in [args.min_side, 
+                  args.batch_size, 
+                  args.pairs_per_identity, 
+                  args.max_pairs_per_class,
+                  args.pca_components, 
+                  args.pca_fit_cap, 
+                  args.torch_threads]:
+    
         if value < 1:
             raise ValueError("Sizes, counts and thread limits must be positive")
+    
     if args.pca_fit_cap < 3:
         raise ValueError("--pca-fit-cap must be at least 3")
+    
     if len(set(args.scenarios)) != len(args.scenarios):
         raise ValueError("Each scenario may be specified only once")
+    
     if args.evaluate_run and (args.data_root or args.structure or args.aliases):
         raise ValueError("--evaluate-run reuses the source manifest; do not also supply input data/aliases/structure")
+    
     if args.evaluate_run and args.baseline == "none":
         raise ValueError("--evaluate-run requires a baseline")
+    
     if not args.data_root and not args.structure and not args.evaluate_run:
         raise ValueError("Supply --data-root, --structure or --evaluate-run")
+    
+    
     # Required before the first CUDA call, including optional face detection.
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
     seed_everything(args.seed)
+    
     out = args.output.resolve()
-    out.mkdir(parents=True, exist_ok=False)
+    out.mkdir(parents = True, exist_ok = False)
     aliases = read_aliases(args.aliases)
+    
     if args.structure:
+    
         result = structure_inventory(args.structure, out, aliases)
         LOGGER.info("Listing inventory: %s", out / "structure_inventory.json")
+    
         if not args.data_root:
             return 0
+    
     write_json(out / "environment.json", package_versions())
+    
     shutil.copy2(Path(__file__), out / "source_snapshot.py")
+    
     metadata = json.loads(args.metadata.read_text(encoding="utf-8")) if args.metadata else {
-        "name": "unknown", "origin_url": "unknown", "citation": "unknown", "license": "unknown",
-        "access_terms": "unknown", "sessions": "unknown", "identity_mapping_verified": False}
+        "name": "unknown", 
+        "origin_url": "unknown", 
+        "citation": "unknown", 
+        "license": "unknown",
+        "access_terms": "unknown", 
+        "sessions": "unknown", 
+        "identity_mapping_verified": False
+    }
+    
     config = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()}
     config["source_git"] = git_state(Path(__file__).parent)
     config["source_sha256"] = sha256_file(Path(__file__))
     config["dataset_metadata"] = metadata
+    
     if args.evaluate_run:
+        
         source = args.evaluate_run.resolve()
         old_config = json.loads((source / "run_config.json").read_text())
+        
         if args.seed != old_config["seed"]:
             raise ValueError("Reuse the prepared run seed via --seed to preserve its documented protocol")
+        
         args.cache_root = Path(old_config.get("cache_root", str(source)))
         args.alignment = old_config["alignment"]
         config.update(dataset_root=old_config["dataset_root"], alignment=args.alignment, cache_root=str(args.cache_root))
+        
         if not args.metadata:
             metadata = old_config["dataset_metadata"]
             config["dataset_metadata"] = metadata
+        
         frame = pd.read_csv(source / "manifest.csv", keep_default_na=False)
+        
         for column in FEATURES:
             frame[column] = pd.to_numeric(frame[column], errors="coerce")
+        
         assert_disjoint(frame)
+        
         summary = json.loads((source / "data_summary.json").read_text())
+        
         shutil.copy2(source / "run_config.json", out / "preparation_config.json")
         shutil.copy2(source / "environment.json", out / "preparation_environment.json")
         shutil.copy2(source / "manifest.csv", out / "manifest.csv")
         shutil.copy2(source / "data_summary.json", out / "data_summary.json")
+        
         if (source / "figures").exists():
+            
             # Only copy preparation figures, not an earlier baseline's evaluation.
             (out / "figures").mkdir()
+            
             for path in (source / "figures").glob("0*"):
                 if not path.name.startswith("08_"):
                     shutil.copy2(path, out / "figures" / path.name)
+            
             caption_path = source / "figures" / "captions.json"
+            
             if caption_path.exists():
                 CAPTIONS.update({k: v for k, v in json.loads(caption_path.read_text()).items() if k.startswith("0") and not k.startswith("08_")})
+    
     else:
+        
         root = args.data_root.resolve()
+        
         args.cache_root = out
+        
         config.update(dataset_root=str(root), cache_root=str(out))
+        
         write_json(out / "run_config.json", config)
+        
         if args.alignment == "mtcnn":
             configure_torch(args.seed, args.torch_threads)
+        
         frame, issues = scan_dataset(root, aliases)
         issues.to_csv(out / "schema_issues.csv", index=False)
+        
         pair_file = root / "verification" / "masked_pairs.txt"
         config["supplied_pairs_file"] = {"present": pair_file.exists(), "sha256": sha256_file(pair_file) if pair_file.exists() else None,
                                          "used": False, "reason": "Unknown format; custom disjoint protocol generated instead. See README."}
+        
+        # perform the image audit
         frame = audit_images(frame, root, out, args)
         frame, duplicates = quarantine_duplicates(frame)
         duplicates.to_csv(out / "duplicate_audit.csv", index=False)
+        
         # Save audit even if too few usable identities prevent a valid split.
         frame.to_csv(out / "image_audit.csv", index=False)
         frame = assign_splits(frame, args.seed, args.calibration_fraction)
         frame.to_csv(out / "manifest.csv", index=False)
+        
         summary = quality_tables(frame, out)
         run_eda(frame, out, args.seed)
+    
     write_json(out / "run_config.json", config)
+    
     if args.baseline == "maskinv" and args.alignment == "pad":
         LOGGER.warning("Padding does not align faces. Treat pad-mode model results as a preprocessing ablation, not an aligned MaskInv reference.")
 
@@ -1132,9 +1111,12 @@ def main(argv=None) -> int:
         LOGGER.warning("Reusing %d train images for evaluation only; audit reused_train_audit.csv", 
                         int((frame.source == "train_reused").sum()))
     # addition ends here
+    
     result = evaluate_baseline(frame, out, args)
     build_report(out, summary, result, metadata)
+    
     LOGGER.info("Complete: %s", out / "report.html")
+    
     return 0
 
 
