@@ -16,6 +16,7 @@ from PIL import Image
 
 import face_pipeline as fp
 from baseline_embeddings import *
+from mf2m_composite_corrected import generate_composite
 
 LOGGER = logging.getLogger("attack")
 
@@ -37,7 +38,7 @@ def build_attack_pairs(frame: pd.DataFrame, per_victim: int, seed: int) -> pd.Da
     rng = np.random.default_rng(seed)
     test = frame[(frame.split == "test") & (frame.status == "ok") & (frame.origin == "verification")]
     victims = test[test.condition == "unmasked"].sort_values("sample_id").drop_duplicates("identity")
-    masked = test[test.condition == "masked"].sort_values("sample_id")
+    masked = test[test.condition == "unmasked"].sort_values("sample_id")
     rows = []
     for victim in victims.itertuples():
         pool = masked[masked.identity != victim.identity]
@@ -138,7 +139,8 @@ def main(argv=None) -> int:
 
     victims = [load(p) for p in pairs.victim_path]
     attackers = [load(p) for p in pairs.attacker_path]
-    composites = [composite(a, v, args.mask_top_row, args.blend) for a, v in zip(attackers, victims)]
+    #composites = [composite(a, v, args.mask_top_row, args.blend) for a, v in zip(attackers, victims)]
+    composites = [generate_composite(a, v, 1) for a, v in zip(attackers, victims)]
 
     model_args = SimpleNamespace(
         repo=args.repo, 
@@ -154,8 +156,11 @@ def main(argv=None) -> int:
 
     model, _ = fp.load_maskinv(model_args)
     options = dict(device=args.device, normalization=provenance["normalization"], channel_order=provenance["channel_order"], flip_test=provenance["flip_test"], batch_size=args.batch_size)
+    LOGGER.info("Embedding references...")
     reference = embed(model, victims, **options)
+    LOGGER.info("Embedding attackers...")
     raw = embed(model, attackers, **options)
+    LOGGER.info("Embedding composites...")
     printed = embed(model, composites, **options)
     pairs["raw_score"] = np.einsum("ij,ij->i", reference, raw).astype(np.float64)
     pairs["composite_score"] = np.einsum("ij,ij->i", reference, printed).astype(np.float64)

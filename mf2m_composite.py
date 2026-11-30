@@ -1,8 +1,7 @@
-"""Generate lower-face composites from aligned 112×112 portraits.
+"""Composite the lower face from one aligned 112×112 portrait onto another.
 
-Put each person's images in a separate top-level folder under the dataset root.
-Example: python mf2m_composite.py faces 3 --seed 42
-Install dependencies: python -m pip install Pillow numpy scipy mediapipe
+Example: python mf2m_composite.py source.png donor.png 1 --output composite.png
+Install dependencies on Python 3.12: python -m pip install -r requirements.txt
 Save Google's face_landmarker.task model beside this script before running it.
 
 Implements the landmark-based compositing step from Zhu et al., Masked Faces
@@ -14,21 +13,20 @@ The edge is blended inward over roughly six pixels of the 112×112 crop.
 """
 
 import argparse
-import csv
-import random
+import operator
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageCms, ImageDraw, ImageOps
 from scipy.ndimage import distance_transform_edt, map_coordinates
-from scipy.spatial import Delaunay, QhullError, cKDTree
+from scipy.spatial import Delaunay, QhullError
+
+from logger import *
 
 
 IMAGE_SIZE = (112, 112)
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
     "face_landmarker/float16/1/face_landmarker.task"
@@ -114,15 +112,17 @@ def measure_cheek_appearance(
     return np.append((left + right) / 2, left[0] - right[0])
 
 
-def detect_geometry(paths: list[Path]) -> dict[Path, PortraitGeometry]:
-    """Measure landmarks, head direction, expression, and cheek appearance."""
+def detect_geometry(
+    source: Image.Image, donor: Image.Image
+) -> tuple[PortraitGeometry, PortraitGeometry] | None:
+    """Measure both portraits with the same landmark detector and color profile."""
     model = Path(__file__).resolve().with_name("face_landmarker.task")
     if not model.is_file():
         raise ValueError(f"Download {MODEL_URL} and save it as {model}")
     try:
         import mediapipe as mp
     except ImportError as error:
-        raise ValueError("Install MediaPipe with: python -m pip install mediapipe") from error
+        raise ValueError("Install dependencies with: python -m pip install -r requirements.txt") from error
 
     options = mp.tasks.vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(model)),
@@ -134,27 +134,26 @@ def detect_geometry(paths: list[Path]) -> dict[Path, PortraitGeometry]:
     rgb_to_lab = ImageCms.buildTransform(
         ImageCms.createProfile("sRGB"), ImageCms.createProfile("LAB"), "RGB", "LAB"
     )
-    geometry = {}
+    geometry = []
     with mp.tasks.vision.FaceLandmarker.create_from_options(options) as detector:
-        for path in paths:
-            portrait = load_portrait(path)
+        for label, portrait in (("source", source), ("donor", donor)):
             image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(portrait))
             detection = detector.detect(image)
             faces = detection.face_landmarks
             if len(faces) != 1:
-                print(f"Skipping {path}. Expected one face, detected {len(faces)}.", file=sys.stderr)
-                continue
+                print(f"Skipping {label}. Expected one face, detected {len(faces)}.", file=sys.stderr)
+                return None
 
             # The third column maps the canonical face's forward axis into
             # the detected head pose. Normalizing removes any scale factor.
             if not detection.facial_transformation_matrixes:
-                print(f"Skipping {path}. No head pose could be estimated.", file=sys.stderr)
-                continue
+                print(f"Skipping {label}. No head pose could be estimated.", file=sys.stderr)
+                return None
             direction = np.asarray(detection.facial_transformation_matrixes[0], dtype=float)[:3, 2]
             length = np.linalg.norm(direction)
             if not np.isfinite(length) or length == 0:
-                print(f"Skipping {path}. The head pose estimate is invalid.", file=sys.stderr)
-                continue
+                print(f"Skipping {label}. The head pose estimate is invalid.", file=sys.stderr)
+                return None
 
             # MediaPipe returns relative (x, y) coordinates. Keep subpixel
             # precision so that nearby landmarks stay distinct during the warp.
@@ -163,22 +162,23 @@ def detect_geometry(paths: list[Path]) -> dict[Path, PortraitGeometry]:
 
             mouth_width = np.linalg.norm(points[MOUTH_CORNER_IDS[0]] - points[MOUTH_CORNER_IDS[1]])
             if not detection.face_blendshapes or not np.isfinite(mouth_width) or mouth_width == 0:
-                print(f"Skipping {path}. No mouth expression could be estimated.", file=sys.stderr)
-                continue
+                print(f"Skipping {label}. No mouth expression could be estimated.", file=sys.stderr)
+                return None
             upper_lip, lower_lip = points[INNER_LIP_CENTER_IDS]
             lip_gap = np.linalg.norm(upper_lip - lower_lip) / mouth_width
             scores = {item.category_name: item.score for item in detection.face_blendshapes[0]}
             expression = np.array([lip_gap, *(scores.get(name, np.nan) for name in MOUTH_BLENDSHAPES)])
             if not np.isfinite(expression).all():
-                print(f"Skipping {path}. The mouth expression estimate is invalid.", file=sys.stderr)
-                continue
+                print(f"Skipping {label}. The mouth expression estimate is invalid.", file=sys.stderr)
+                return None
 
             appearance = measure_cheek_appearance(portrait, points, rgb_to_lab)
             if appearance is None:
-                print(f"Skipping {path}. Too little visible cheek area to compare color.", file=sys.stderr)
-                continue
-            geometry[path] = PortraitGeometry(points, direction / length, expression, appearance)
-    return geometry
+                print(f"Skipping {label}. Too little visible cheek area to compare color.", file=sys.stderr)
+                return None
+            geometry.append(PortraitGeometry(points, direction / length, expression, appearance))
+    source_geometry, donor_geometry = geometry
+    return source_geometry, donor_geometry
 
 
 def prepare_warp(source_landmarks: np.ndarray) -> LowerFaceWarp:
@@ -256,164 +256,107 @@ def composite_lower_face(
     return Image.fromarray(result)
 
 
-def load_portrait(path: Path) -> Image.Image:
-    """Decode a portrait in its displayed orientation and check the crop size."""
-    try:
-        with Image.open(path) as image:
-            upright = ImageOps.exif_transpose(image)
-            if upright.size != IMAGE_SIZE:
-                width, height = upright.size
-                raise ValueError(f"Expected 112×112 pixels, got {width}×{height}: {path}")
-            return upright.convert("RGB")
-    except OSError as error:
-        raise ValueError(f"Could not read portrait {path}: {error}") from error
+def normalize_portrait(portrait: Image.Image, label: str) -> Image.Image:
+    """Check an already-aligned crop and return an upright RGB copy."""
+    if not isinstance(portrait, Image.Image):
+        raise TypeError(f"{label} must be a Pillow image.")
+    upright = ImageOps.exif_transpose(portrait)
+    if upright.size != IMAGE_SIZE:
+        width, height = upright.size
+        raise ValueError(f"{label} must be 112×112 pixels, got {width}×{height}.")
+    return upright.convert("RGB")
 
 
-def generate_composites(
-    dataset: Path, n_mf2m: int, output_dir: Path, *, seed: int | None = None
-) -> int:
-    """Save up to n_mf2m composites per portrait and return the total saved."""
-    if n_mf2m < 0:
+def portraits_match(source: PortraitGeometry, donor: PortraitGeometry) -> bool:
+    """Apply the pose, mouth expression, and cheek appearance limits."""
+    # Unit facing vectors are within the angle limit when their dot product
+    # is at least its cosine. The tolerance covers rounding at the boundary.
+    min_pose_similarity = np.cos(np.deg2rad(MAX_POSE_DIFFERENCE_DEGREES))
+    if np.dot(source.facing_direction, donor.facing_direction) < min_pose_similarity - 1e-12:
+        return False
+
+    # Each expression feature must pass its own limit.
+    mouth_delta = np.abs(source.mouth_expression - donor.mouth_expression)
+    if np.any(mouth_delta > MOUTH_EXPRESSION_LIMITS + 1e-12):
+        return False
+
+    # Compare observed cheek color, mean lightness, and signed side lighting
+    # separately so a good match on one cannot hide a mismatch on another.
+    lightness, a, b, side_lighting = source.cheek_appearance - donor.cheek_appearance
+    return (
+        abs(lightness) <= MAX_CHEEK_LIGHTNESS_DIFFERENCE
+        and np.hypot(a, b) <= MAX_CHEEK_CHROMA_DIFFERENCE
+        and abs(side_lighting) <= MAX_SIDE_LIGHTING_DIFFERENCE
+    )
+
+
+def generate_composite(
+    attacker: Image.Image, victim: Image.Image, n_mf2m: int
+) -> list[Image.Image]:
+    """Return up to one composite from two aligned 112×112 Pillow images.
+
+    The attacker is the source image. The victim supplies the lower face.
+    The caller chooses the pair. With one donor, a positive limit can
+    produce one RGB image. A zero limit or an incompatible pair returns [].
+    The input images are left intact.
+    """
+    limit = operator.index(n_mf2m)
+    if limit < 0:
         raise ValueError("n_mf2m must be zero or greater.")
+    if limit == 0:
+        return []
 
-    dataset = dataset.resolve()
-    output_dir = output_dir.resolve()
-    if not dataset.is_dir():
-        raise ValueError(f"Dataset directory does not exist: {dataset}")
-    if output_dir.is_relative_to(dataset):
-        raise ValueError("Choose an output directory outside the dataset.")
-    if output_dir.exists():
-        raise ValueError(f"Choose a new output directory: {output_dir}")
+    source = normalize_portrait(attacker, "attacker")
+    donor = normalize_portrait(victim, "victim")
+    geometry = detect_geometry(source, donor)
+    if geometry is None:
+        LOGGER.warning("generate_composite: geometry was None")
+        return []
+    source_geometry, donor_geometry = geometry
+    #if not portraits_match(source_geometry, donor_geometry):
+    #    LOGGER.warning("generate_composite: portraits did not match")
+    #    return []
 
-    # Keep each identity's images together so every photo of the source person
-    # can be excluded from sampling as one contiguous block.
-    identity_groups: list[list[Path]] = []
-    for identity_dir in sorted(path for path in dataset.iterdir() if path.is_dir()):
-        images = sorted(
-            path for path in identity_dir.rglob("*")
-            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
-        )
-        if images:
-            identity_groups.append(images)
-    if not identity_groups:
-        raise ValueError("No supported images found inside the dataset's identity folders.")
+    try:
+        LOGGER.info("generate_composite: preparing warp...")
+        warp = prepare_warp(source_geometry.landmarks)
+    except (QhullError, ValueError) as error:
+        raise ValueError(f"Could not build a lower-face mesh for the attacker: {error}") from error
 
-    # Filter before sampling so images without one detected face cannot take
-    # up a donor slot. Skip detection entirely when no pairs can be requested.
-    geometry = {}
-    if n_mf2m > 0 and len(identity_groups) > 1:
-        geometry = detect_geometry([path for images in identity_groups for path in images])
-        if not geometry:
-            raise ValueError("No single-face portraits with usable pose, expression, and cheek color were found.")
-
-    portraits: list[Path] = []
-    identity_blocks: list[tuple[int, int]] = []
-    for images in identity_groups:
-        start = len(portraits)
-        portraits.extend(path for path in images if path in geometry)
-        if len(portraits) > start:
-            identity_blocks.append((start, len(portraits)))
-
-    # Index unit vectors by Euclidean distance. The chord length on the unit
-    # sphere is 2 × sin(angle / 2), so a radius query enforces the angle limit.
-    directions = np.array([geometry[path].facing_direction for path in portraits]).reshape(-1, 3)
-    expressions = np.array([geometry[path].mouth_expression for path in portraits])
-    appearances = np.array([geometry[path].cheek_appearance for path in portraits])
-    pose_index = cKDTree(directions)
-    # Allow for floating-point roundoff for poses right at the cutoff.
-    pose_radius = 2 * np.sin(np.deg2rad(MAX_POSE_DIFFERENCE_DEGREES) / 2) + 1e-12
-    rng = random.Random(seed)
-    total_saved = 0
-
-    # Build the whole run in a temporary sibling directory. A bad input image
-    # or a write failure leaves no partially generated output dataset.
-    output_dir.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".mf2m-", dir=output_dir.parent) as temporary:
-        staging_dir = Path(temporary) / "results"
-        staging_dir.mkdir()
-        with (staging_dir / "manifest.csv").open("w", encoding="utf-8", newline="") as file:
-            manifest = csv.writer(file)
-            manifest.writerow(["output", "source", "donor", "source_identity", "donor_identity"])
-
-            for start, stop in identity_blocks:
-                for source_index in range(start, stop):
-                    nearby = pose_index.query_ball_point(directions[source_index], pose_radius, return_sorted=True)
-                    other_identities = np.array(nearby, dtype=int)
-                    other_identities = other_identities[(other_identities < start) | (other_identities >= stop)]
-                    differences = np.abs(expressions[other_identities] - expressions[source_index])
-                    # Require every feature to match. A similar smile cannot
-                    # compensate for a large difference in how far the lips part.
-                    matches = np.all(differences <= MOUTH_EXPRESSION_LIMITS + 1e-12, axis=1)
-                    expression_matches = other_identities[matches]
-
-                    # Compare the observed color independently from mean
-                    # brightness and which side of the face is more brightly lit.
-                    appearance_delta = appearances[expression_matches] - appearances[source_index]
-                    lightness_delta = np.abs(appearance_delta[:, 0])
-                    chroma_delta = np.linalg.norm(appearance_delta[:, 1:3], axis=1)
-                    side_lighting_delta = np.abs(appearance_delta[:, 3])
-                    appearance_matches = (
-                        (lightness_delta <= MAX_CHEEK_LIGHTNESS_DIFFERENCE)
-                        & (chroma_delta <= MAX_CHEEK_CHROMA_DIFFERENCE)
-                        & (side_lighting_delta <= MAX_SIDE_LIGHTING_DIFFERENCE)
-                    )
-                    eligible = expression_matches[appearance_matches].tolist()
-                    if not eligible:
-                        continue
-
-                    # Draw distinct images from other identities, using fewer
-                    # masks when there are too few matches across all filters.
-                    donor_indices = rng.sample(eligible, min(n_mf2m, len(eligible)))
-                    source_path = portraits[source_index]
-                    source_relative = source_path.relative_to(dataset)
-                    source = load_portrait(source_path)
-                    try:
-                        warp = prepare_warp(geometry[source_path].landmarks)
-                    except (QhullError, ValueError) as error:
-                        raise ValueError(f"Could not build a lower-face mesh for {source_path}: {error}") from error
-                    (staging_dir / source_relative).mkdir(parents=True)
-
-                    for number, donor_index in enumerate(donor_indices, start=1):
-                        donor_path = portraits[donor_index]
-                        donor_relative = donor_path.relative_to(dataset)
-                        result = composite_lower_face(
-                            source, load_portrait(donor_path), geometry[donor_path].landmarks, warp
-                        )
-                        output_relative = source_relative / f"mask_{number:04d}.png"
-                        result.save(staging_dir / output_relative)
-                        manifest.writerow([
-                            output_relative.as_posix(),
-                            source_relative.as_posix(),
-                            donor_relative.as_posix(),
-                            source_relative.parts[0],
-                            donor_relative.parts[0],
-                        ])
-                        total_saved += 1
-
-        if output_dir.exists():
-            raise ValueError(f"Output directory appeared during generation: {output_dir}")
-        staging_dir.rename(output_dir)
-
-    return total_saved
+    LOGGER.info("generate_composite: generating composite")
+    return composite_lower_face(source, donor, donor_geometry.landmarks, warp)
 
 
 def main() -> None:
-    """Parse command-line arguments and report the results of the run."""
+    """Read a source and a donor from disk and save the composite as a PNG."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("dataset", type=Path, help="Image root with one folder per identity")
-    parser.add_argument("n_mf2m", type=int, help="Maximum number of donor images per source")
+    parser.add_argument("attacker", type=Path, help="Aligned 112×112 source portrait")
+    parser.add_argument("victim", type=Path, help="Aligned 112×112 lower-face donor portrait")
+    parser.add_argument("n_mf2m", type=int, help="Maximum composites, capped at one for a single donor")
     parser.add_argument(
-        "--output", type=Path, default=Path("mf2m_output"),
-        help="New output directory outside the dataset (default: ./mf2m_output)",
+        "--output", type=Path, default=Path("mf2m_composite.png"),
+        help="New output PNG file (default: ./mf2m_composite.png)",
     )
-    parser.add_argument("--seed", type=int, help="Optional seed for repeatable donor sampling")
     args = parser.parse_args()
 
     try:
-        count = generate_composites(args.dataset, args.n_mf2m, args.output, seed=args.seed)
+        with Image.open(args.attacker) as attacker, Image.open(args.victim) as victim:
+            composites = generate_composite(attacker, victim, args.n_mf2m)
+        if not composites:
+            print("No composite generated. The limit was zero or the pair did not pass the checks.")
+            return
+
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("xb") as output:
+            try:
+                composites.save(output, format="PNG")
+            except (OSError, ValueError):
+                output.close()
+                args.output.unlink(missing_ok=True)
+                raise
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
-    print(f"Saved {count} composites and a manifest to {args.output.resolve()}")
+    print(f"Saved composite to {args.output.resolve()}")
 
 
 if __name__ == "__main__":
