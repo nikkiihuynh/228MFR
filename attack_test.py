@@ -38,7 +38,7 @@ def build_attack_pairs(frame: pd.DataFrame, per_victim: int, seed: int) -> pd.Da
     rng = np.random.default_rng(seed)
     test = frame[(frame.split == "test") & (frame.status == "ok") & (frame.origin == "verification")]
     victims = test[test.condition == "unmasked"].sort_values("sample_id").drop_duplicates("identity")
-    masked = test[test.condition == "unmasked"].sort_values("sample_id")
+    masked = test[test.condition == "masked"].sort_values("sample_id")
     rows = []
     for victim in victims.itertuples():
         pool = masked[masked.identity != victim.identity]
@@ -47,7 +47,7 @@ def build_attack_pairs(frame: pd.DataFrame, per_victim: int, seed: int) -> pd.Da
         chosen = rng.choice(len(pool), size=min(per_victim, len(pool)), replace=False)
         for index in sorted(chosen):
             attacker = pool.iloc[int(index)]
-            rows.append({"victim_identity": victim.identity, 
+            rows.append({"victim_identity": victim.identity,
                          "victim_sample": victim.sample_id,
                          "victim_path": victim.processed_path,
                          "attacker_identity": attacker.identity,
@@ -140,7 +140,7 @@ def main(argv=None) -> int:
     victims = [load(p) for p in pairs.victim_path]
     attackers = [load(p) for p in pairs.attacker_path]
     #composites = [composite(a, v, args.mask_top_row, args.blend) for a, v in zip(attackers, victims)]
-    composites = [generate_composite(a, v, 1) for a, v in zip(attackers, victims)]
+    composites = [generate_composite(a, v, 1, out, apath, vpath) for a, v, apath, vpath in zip(attackers, victims, pairs.victim_path, pairs.attacker_path)]
 
     model_args = SimpleNamespace(
         repo=args.repo, 

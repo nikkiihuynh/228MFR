@@ -44,6 +44,13 @@ MAX_POSE_DIFFERENCE_DEGREES = 20
 FEATHER_WIDTH = 6
 MAX_COLOR_SHIFT = 28  # Limit the correction in each 8-bit RGB channel.
 
+# for fallback in case face with mask is not detected
+LOWER_FACE_OUTLINE = (
+    (18, 64), (35, 61), (55, 56), (76, 61), (93, 64),
+    (90, 80), (81, 95), (69, 105), (56, 109), (43, 105),
+    (31, 95), (22, 80),
+)
+
 # Measure the inner lip gap as a fraction of the distance between the mouth
 # corners. Compare the smile on each side separately to account for smirks.
 MOUTH_CORNER_IDS = [61, 291]
@@ -59,6 +66,7 @@ MAX_CHEEK_CHROMA_DIFFERENCE = 9.0
 MAX_CHEEK_LIGHTNESS_DIFFERENCE = 10.0
 MAX_SIDE_LIGHTING_DIFFERENCE = 8.0
 
+total_gen = 0
 
 @dataclass(frozen=True)
 class PortraitGeometry:
@@ -214,6 +222,15 @@ def prepare_warp(source_landmarks: np.ndarray) -> LowerFaceWarp:
     return LowerFaceWarp(pixels_xy, landmark_ids[mesh.simplices[triangles]], weights)
 
 
+def crude_composite_lower_face(
+    source: Image.Image, donor: Image.Image,
+) -> Image.Image:
+    """Make a crude composite of the lower face with pre-defined coordinates"""
+    mask = Image.new("L", IMAGE_SIZE, color=0)
+    ImageDraw.Draw(mask).polygon(LOWER_FACE_OUTLINE, fill=255)
+    result = Image.composite(donor, source, mask)
+    return result
+
 def composite_lower_face(
     source: Image.Image, donor: Image.Image, donor_landmarks: np.ndarray, warp: LowerFaceWarp
 ) -> Image.Image:
@@ -291,7 +308,7 @@ def portraits_match(source: PortraitGeometry, donor: PortraitGeometry) -> bool:
 
 
 def generate_composite(
-    attacker: Image.Image, victim: Image.Image, n_mf2m: int
+    attacker: Image.Image, victim: Image.Image, n_mf2m: int, out: Path, apath: str, vpath: str
 ) -> list[Image.Image]:
     """Return up to one composite from two aligned 112×112 Pillow images.
 
@@ -300,18 +317,26 @@ def generate_composite(
     produce one RGB image. A zero limit or an incompatible pair returns [].
     The input images are left intact.
     """
+    global total_gen
     limit = operator.index(n_mf2m)
-    if limit < 0:
-        raise ValueError("n_mf2m must be zero or greater.")
-    if limit == 0:
-        return []
+    if limit <= 0:
+        raise ValueError("n_mf2m must be one or greater.")
+
+    cache = out / "generated"
+    cache.mkdir(parents=True, exist_ok=True)
+    outpath = cache / f"{vpath[10:16]}-{apath[10:16]}.png" # remove "processed\" and keep first 6 chars of hash
 
     source = normalize_portrait(attacker, "attacker")
     donor = normalize_portrait(victim, "victim")
     geometry = detect_geometry(source, donor)
     if geometry is None:
-        LOGGER.warning("generate_composite: geometry was None")
-        return []
+        LOGGER.warning("generate_composite: geometry was None, falling back to crude composite")
+        result = crude_composite_lower_face(source, donor)
+        total_gen += 1
+        if total_gen % 500 == 0:
+            LOGGER.info("Generated %d faced mask images", total_gen)
+        result.save(outpath)
+        return result
     source_geometry, donor_geometry = geometry
     #if not portraits_match(source_geometry, donor_geometry):
     #    LOGGER.warning("generate_composite: portraits did not match")
@@ -324,7 +349,12 @@ def generate_composite(
         raise ValueError(f"Could not build a lower-face mesh for the attacker: {error}") from error
 
     LOGGER.info("generate_composite: generating composite")
-    return composite_lower_face(source, donor, donor_geometry.landmarks, warp)
+    result = composite_lower_face(source, donor, donor_geometry.landmarks, warp)
+    total_gen += 1
+    if total_gen % 500 == 0:
+            LOGGER.info("Generated %d faced mask images", total_gen)
+    result.save(outpath)
+    return result
 
 
 def main() -> None:
@@ -341,7 +371,7 @@ def main() -> None:
 
     try:
         with Image.open(args.attacker) as attacker, Image.open(args.victim) as victim:
-            composites = generate_composite(attacker, victim, args.n_mf2m)
+            composites = generate_composite(attacker, victim, args.n_mf2m, args.output, "", "")
         if not composites:
             print("No composite generated. The limit was zero or the pair did not pass the checks.")
             return
