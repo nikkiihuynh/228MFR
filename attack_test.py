@@ -16,7 +16,7 @@ from PIL import Image
 
 import face_pipeline as fp
 from baseline_embeddings import *
-from mf2m_composite_corrected import generate_composite
+from mf2m_composite import generate_composite
 
 LOGGER = logging.getLogger("attack")
 
