@@ -38,7 +38,7 @@ def build_attack_pairs(frame: pd.DataFrame, per_victim: int, seed: int) -> pd.Da
     rng = np.random.default_rng(seed)
     test = frame[(frame.split == "test") & (frame.status == "ok") & (frame.origin == "verification")]
     victims = test[test.condition == "unmasked"].sort_values("sample_id").drop_duplicates("identity")
-    masked = test[test.condition == "unmasked"].sort_values("sample_id")
+    masked = test[test.condition == "masked"].sort_values("sample_id")
     rows = []
     for victim in victims.itertuples():
         pool = masked[masked.identity != victim.identity]
@@ -115,7 +115,7 @@ def main(argv=None) -> int:
     config = json.loads((run / "run_config.json").read_text())
     results = json.loads((run / "baseline_results.json").read_text())
     if config["alignment"] == "pad":
-        raise ValueError("The attack composites need aligned faces, not padded ones. Run with --alignment=align.")
+        raise ValueError("The attack composites need aligned faces, not padded ones. Use --alignment mtcnn or prealigned.")
     nm = results["scenarios"].get("NM", {})
     if nm.get("status") != "evaluated":
         raise ValueError("The run has no evaluated NM scenario to take the frozen threshold from.")
@@ -140,7 +140,25 @@ def main(argv=None) -> int:
     victims = [load(p) for p in pairs.victim_path]
     attackers = [load(p) for p in pairs.attacker_path]
     #composites = [composite(a, v, args.mask_top_row, args.blend) for a, v in zip(attackers, victims)]
-    composites = [generate_composite(a, v, 1) for a, v in zip(attackers, victims)]
+    composites, kept = [], []
+    for i, (a, v) in enumerate(zip(attackers, victims)):
+        try:
+            produced = generate_composite(a, v, 1)
+        except ValueError as error:
+            LOGGER.warning("Skipping pair %d: %s", i, error)
+            continue
+        if isinstance(produced, (list, tuple)):  # [] means no composite was made
+            produced = produced[0] if produced else None
+        if produced is not None:
+            composites.append(produced)
+            kept.append(i)
+    skipped = len(pairs) - len(kept)
+    LOGGER.info("Composites made for %d of %d pairs (%d skipped)", len(kept), len(pairs), skipped)
+    if not kept:
+        raise ValueError("No composites could be generated; check landmark detection on the attacker photos.")
+    pairs = pairs.iloc[kept].reset_index(drop=True)
+    victims = [victims[i] for i in kept]
+    attackers = [attackers[i] for i in kept]
 
     model_args = SimpleNamespace(
         repo=args.repo, 
@@ -171,8 +189,9 @@ def main(argv=None) -> int:
         "model": provenance["method"],
         "source_run": str(run),
         "ordinary_NM_impostor_FAR_at_same_threshold_test": nm["test_at_frozen_threshold"]["FAR"],
-        "mask_top_row": args.mask_top_row,
-        "blend": args.blend,
+        "composite_method": "mf2m_composite.generate_composite (landmark-warped lower face; pose/expression/cheek matching check disabled)",
+        "pairs_requested": int(skipped + len(pairs)),
+        "composites_skipped": int(skipped),
         "limitations": ["Limitations include it being a digital composite rather than a physical print/replay attack; there is no liveness or PAD evaluated.",
                         "The image pairs share victims and attackers, so counts are not independent trials.",
                         "The threshold is frozen from NM calibration, so nothing is tuned on the attack data."]
