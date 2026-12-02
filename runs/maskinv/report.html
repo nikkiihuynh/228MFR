@@ -1,0 +1,515 @@
+<!doctype html><html lang='en'><meta charset='utf-8'><title>Masked-face checkpoint outputs</title>
+<style>body{font:16px system-ui;max-width:1100px;margin:40px auto;padding:0 24px;color:#172033}img{max-width:100%}pre{white-space:pre-wrap;background:#f1f5f9;padding:18px}figure{margin:30px 0}h2{margin-top:45px}</style>
+<h1>Masked-face verification: checkpoint evidence</h1>
+<p>Review scaffold. Add team, proposal changes, verified provenance and interpretation; prepare the final 3-4 page IEEE/ACM PDF separately.</p>
+<h2>I. Problem statement and motivation</h2>
+<p>Test the feasibility of verifying a claimed identity when a probe face is masked, using an unmasked reference. False acceptance can permit unauthorized access; false rejection can deny a legitimate user. Compare NM with MM and NN where sufficient images exist.</p>
+<p>Team action: state project nature, security setting and any scope changes since the proposal in a different text color.</p>
+<h2>II. Data engineering</h2>
+<h3>Supplied provenance metadata (verify before submission)</h3>
+<pre>{
+  &quot;name&quot;: &quot;Real Masked Face Dataset (RMFD)&quot;,
+  &quot;origin_url&quot;: &quot;https://github.com/deenovita/RWMFD&quot;,
+  &quot;citation&quot;: &quot;https://arxiv.org/pdf/2003.09093&quot;,
+  &quot;license&quot;: &quot;N/A&quot;,
+  &quot;access_terms&quot;: &quot;Open Source&quot;,
+  &quot;sessions&quot;: &quot;Unknown: do not interpret filename prefixes as sessions without documentation&quot;,
+  &quot;identity_mapping_verified&quot;: false,
+  &quot;notes&quot;: &quot;&quot;
+}</pre>
+<h3>Measured dataset summary</h3><pre>{
+  &quot;scanned_images&quot;: 96919,
+  &quot;status_counts&quot;: {
+    &quot;excluded&quot;: 72400,
+    &quot;ok&quot;: 19500,
+    &quot;rejected&quot;: 4805,
+    &quot;quarantined&quot;: 214
+  },
+  &quot;retained_split_counts&quot;: {
+    &quot;calibration&quot;: {
+      &quot;images&quot;: 1038,
+      &quot;identities&quot;: 128,
+      &quot;conditions&quot;: {
+        &quot;masked&quot;: 910,
+        &quot;unmasked&quot;: 128
+      }
+    },
+    &quot;test&quot;: {
+      &quot;images&quot;: 2241,
+      &quot;identities&quot;: 299,
+      &quot;conditions&quot;: {
+        &quot;masked&quot;: 1949,
+        &quot;unmasked&quot;: 292
+      }
+    },
+    &quot;train&quot;: {
+      &quot;images&quot;: 16221,
+      &quot;identities&quot;: 105,
+      &quot;conditions&quot;: {
+        &quot;unmasked&quot;: 16152,
+        &quot;masked&quot;: 69
+      }
+    }
+  },
+  &quot;sessions&quot;: &quot;unknown&quot;,
+  &quot;outlier_rows&quot;: 16283,
+  &quot;identity_names_are_provisional&quot;: true,
+  &quot;limitations&quot;: [
+    &quot;No demographic, session, spoof/live, or provenance labels inferred from faces or filenames.&quot;,
+    &quot;Exact duplicate checks do not establish absence of near duplicates or mislabeled identities.&quot;,
+    &quot;Pretrained-model training identities may overlap this dataset; their overlap is unknown.&quot;
+  ]
+}</pre>
+<p>EXIF orientation, strict RGB decoding, minimum-size validation, configured 112x112 preprocessing, exact-duplicate quarantine, and identity-disjoint splits are recorded in manifest.csv. Sessions, demographics and live/spoof labels are unknown.</p>
+<h2>III. Exploratory data analysis</h2>
+<figure><img src='figures/01_univariate_histograms.png' alt='01_univariate_histograms'><figcaption>Compare masked and unmasked image statistics to identify quality and resolution shifts before exclusions.</figcaption></figure>
+<figure><img src='figures/02_quality_boxplots.png' alt='02_quality_boxplots'><figcaption>Boxes show medians and spread by mask state; extreme points are listed separately in the IQR outlier audit.</figcaption></figure>
+<figure><img src='figures/03_correlations.png' alt='03_correlations'><figcaption>Correlations expose redundant image statistics; constant-feature correlations are undefined in the CSV and rendered as zero.</figcaption></figure>
+<figure><img src='figures/04_bivariate_scatter.png' alt='04_bivariate_scatter'><figcaption>A fixed-seed sample of at most 5,000 images relates quality and geometry to mask labels without treating identity IDs as numeric features.</figcaption></figure>
+<figure><img src='figures/05_class_balance.png' alt='05_class_balance'><figcaption>Imbalance motivates capped genuine pairs per identity, balanced impostor sampling, and macro identity error rates rather than image oversampling.</figcaption></figure>
+<figure><img src='figures/06_cleaning_and_overlap.png' alt='06_cleaning_and_overlap'><figcaption>Training identities that also occur in verification are excluded before fitting any reduction or selecting thresholds.</figcaption></figure>
+<figure><img src='figures/07_preprocessing_examples.png' alt='07_preprocessing_examples'><figcaption>Original and processed samples make cropping, padding, and alignment artifacts inspectable before baseline evaluation.</figcaption></figure>
+<h2>IV. Baseline implementation and preliminary results</h2>
+<pre>{
+  &quot;provenance&quot;: {
+    &quot;method&quot;: &quot;MaskInv frozen IResNet-100 + cosine similarity&quot;,
+    &quot;upstream&quot;: {
+      &quot;commit&quot;: &quot;1225983494484d2391ac0595305274d7e1558835&quot;,
+      &quot;dirty&quot;: true
+    },
+    &quot;backbone_sha256&quot;: &quot;9faf61116c065e99ee47524e7e751c8a4e7f786db8178e4369760a4017e5848b&quot;,
+    &quot;checkpoint_sha256&quot;: &quot;98b9d24341b25c954408da7a2038fec51491284215c69c2a88f689ce5ca5c8e1&quot;,
+    &quot;checkpoint_name&quot;: &quot;MaskInvHG_backbone.pth&quot;,
+    &quot;alignment&quot;: &quot;mtcnn&quot;,
+    &quot;normalization&quot;: &quot;half&quot;,
+    &quot;channel_order&quot;: &quot;RGB&quot;,
+    &quot;flip_test&quot;: false,
+    &quot;device&quot;: &quot;cpu&quot;,
+    &quot;training&quot;: &quot;none: pretrained model evaluation; threshold fitted on calibration identities&quot;
+  },
+  &quot;seed&quot;: 42,
+  &quot;target_calibration_FAR&quot;: 0.01,
+  &quot;threshold_rationale&quot;: &quot;Maximize empirical calibration TAR while FAR is at or below the requested budget; freeze before testing.&quot;,
+  &quot;pair_dependence&quot;: &quot;Pairs share identities/images; rate denominators are pair counts, not independent people.&quot;,
+  &quot;scope&quot;: &quot;Within-dataset transfer evaluation, not reproduction of the paper benchmark or KD training.&quot;,
+  &quot;scenarios&quot;: {
+    &quot;NM&quot;: {
+      &quot;status&quot;: &quot;evaluated&quot;,
+      &quot;pair_diagnostics&quot;: [
+        {
+          &quot;split&quot;: &quot;calibration&quot;,
+          &quot;scenario&quot;: &quot;NM&quot;,
+          &quot;genuine&quot;: 828,
+          &quot;impostor&quot;: 828,
+          &quot;genuine_before_final_balance&quot;: 828,
+          &quot;genuine_identity_count&quot;: 119,
+          &quot;total_split_identities&quot;: 128,
+          &quot;pairs_per_identity_cap&quot;: 20,
+          &quot;requested_per_class_cap&quot;: 10000,
+          &quot;protocol&quot;: &quot;custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol&quot;
+        },
+        {
+          &quot;split&quot;: &quot;test&quot;,
+          &quot;scenario&quot;: &quot;NM&quot;,
+          &quot;genuine&quot;: 1801,
+          &quot;impostor&quot;: 1801,
+          &quot;genuine_before_final_balance&quot;: 1801,
+          &quot;genuine_identity_count&quot;: 281,
+          &quot;total_split_identities&quot;: 299,
+          &quot;pairs_per_identity_cap&quot;: 20,
+          &quot;requested_per_class_cap&quot;: 10000,
+          &quot;protocol&quot;: &quot;custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol&quot;
+        }
+      ],
+      &quot;calibration_operating_point&quot;: {
+        &quot;threshold&quot;: 0.20985525846481323,
+        &quot;TP&quot;: 687,
+        &quot;FN&quot;: 141,
+        &quot;FP&quot;: 8,
+        &quot;TN&quot;: 820,
+        &quot;FAR&quot;: {
+          &quot;value&quot;: 0.00966183574879227,
+          &quot;numerator&quot;: 8,
+          &quot;denominator&quot;: 828
+        },
+        &quot;FRR&quot;: {
+          &quot;value&quot;: 0.17028985507246377,
+          &quot;numerator&quot;: 141,
+          &quot;denominator&quot;: 828
+        },
+        &quot;TAR&quot;: {
+          &quot;value&quot;: 0.8297101449275363,
+          &quot;numerator&quot;: 687,
+          &quot;denominator&quot;: 828
+        },
+        &quot;accuracy&quot;: {
+          &quot;value&quot;: 0.910024154589372,
+          &quot;numerator&quot;: 1507,
+          &quot;denominator&quot;: 1656
+        },
+        &quot;precision&quot;: {
+          &quot;value&quot;: 0.9884892086330935,
+          &quot;numerator&quot;: 687,
+          &quot;denominator&quot;: 695
+        },
+        &quot;F1&quot;: {
+          &quot;value&quot;: 0.902166776099803,
+          &quot;numerator&quot;: 1374,
+          &quot;denominator&quot;: 1523
+        },
+        &quot;specificity&quot;: {
+          &quot;value&quot;: 0.9903381642512077,
+          &quot;numerator&quot;: 820,
+          &quot;denominator&quot;: 828
+        },
+        &quot;balanced_accuracy&quot;: {
+          &quot;value&quot;: 0.9100241545893719,
+          &quot;components&quot;: [
+            {
+              &quot;value&quot;: 0.8297101449275363,
+              &quot;numerator&quot;: 687,
+              &quot;denominator&quot;: 828
+            },
+            {
+              &quot;value&quot;: 0.9903381642512077,
+              &quot;numerator&quot;: 820,
+              &quot;denominator&quot;: 828
+            }
+          ]
+        }
+      },
+      &quot;test_at_frozen_threshold&quot;: {
+        &quot;threshold&quot;: 0.20985525846481323,
+        &quot;TP&quot;: 1524,
+        &quot;FN&quot;: 277,
+        &quot;FP&quot;: 23,
+        &quot;TN&quot;: 1778,
+        &quot;FAR&quot;: {
+          &quot;value&quot;: 0.012770682953914493,
+          &quot;numerator&quot;: 23,
+          &quot;denominator&quot;: 1801
+        },
+        &quot;FRR&quot;: {
+          &quot;value&quot;: 0.1538034425319267,
+          &quot;numerator&quot;: 277,
+          &quot;denominator&quot;: 1801
+        },
+        &quot;TAR&quot;: {
+          &quot;value&quot;: 0.8461965574680733,
+          &quot;numerator&quot;: 1524,
+          &quot;denominator&quot;: 1801
+        },
+        &quot;accuracy&quot;: {
+          &quot;value&quot;: 0.9167129372570794,
+          &quot;numerator&quot;: 3302,
+          &quot;denominator&quot;: 3602
+        },
+        &quot;precision&quot;: {
+          &quot;value&quot;: 0.9851325145442793,
+          &quot;numerator&quot;: 1524,
+          &quot;denominator&quot;: 1547
+        },
+        &quot;F1&quot;: {
+          &quot;value&quot;: 0.910394265232975,
+          &quot;numerator&quot;: 3048,
+          &quot;denominator&quot;: 3348
+        },
+        &quot;specificity&quot;: {
+          &quot;value&quot;: 0.9872293170460855,
+          &quot;numerator&quot;: 1778,
+          &quot;denominator&quot;: 1801
+        },
+        &quot;balanced_accuracy&quot;: {
+          &quot;value&quot;: 0.9167129372570795,
+          &quot;components&quot;: [
+            {
+              &quot;value&quot;: 0.8461965574680733,
+              &quot;numerator&quot;: 1524,
+              &quot;denominator&quot;: 1801
+            },
+            {
+              &quot;value&quot;: 0.9872293170460855,
+              &quot;numerator&quot;: 1778,
+              &quot;denominator&quot;: 1801
+            }
+          ]
+        }
+      },
+      &quot;calibration_EER&quot;: {
+        &quot;interpolated_EER&quot;: 0.10748792270531404,
+        &quot;closest_empirical_threshold&quot;: 0.11102322489023209,
+        &quot;closest_empirical_FAR&quot;: 0.10748792270531402,
+        &quot;closest_empirical_FRR&quot;: 0.10748792270531404,
+        &quot;genuine_count&quot;: 828,
+        &quot;impostor_count&quot;: 828,
+        &quot;interpretation&quot;: &quot;Interpolated curve statistic; see threshold CSV for integer-count realizable points.&quot;
+      },
+      &quot;test_EER_diagnostic&quot;: {
+        &quot;interpolated_EER&quot;: 0.09661299278178792,
+        &quot;closest_empirical_threshold&quot;: 0.12210205942392349,
+        &quot;closest_empirical_FAR&quot;: 0.0966129927817879,
+        &quot;closest_empirical_FRR&quot;: 0.09661299278178792,
+        &quot;genuine_count&quot;: 1801,
+        &quot;impostor_count&quot;: 1801,
+        &quot;interpretation&quot;: &quot;Interpolated curve statistic; see threshold CSV for integer-count realizable points.&quot;
+      },
+      &quot;ROC_AUC&quot;: {
+        &quot;calibration&quot;: {
+          &quot;value&quot;: 0.9447755490209806,
+          &quot;genuine_count&quot;: 828,
+          &quot;impostor_count&quot;: 828
+        },
+        &quot;test&quot;: {
+          &quot;value&quot;: 0.9567308062859767,
+          &quot;genuine_count&quot;: 1801,
+          &quot;impostor_count&quot;: 1801
+        }
+      },
+      &quot;FAR_resolution&quot;: {
+        &quot;calibration&quot;: 0.0012077294685990338,
+        &quot;test&quot;: 0.000555247084952804
+      },
+      &quot;error_analysis&quot;: {
+        &quot;false_accept_count&quot;: 23,
+        &quot;false_reject_count&quot;: 277,
+        &quot;macro_identity_FRR&quot;: {
+          &quot;value&quot;: 0.15020200369502948,
+          &quot;sum_identity_FRR&quot;: 42.206763038303286,
+          &quot;identity_count&quot;: 281
+        },
+        &quot;hypotheses_to_check&quot;: [
+          &quot;Occlusion may remove identity cues.&quot;,
+          &quot;Pose, exposure, and alignment errors may degrade similarity.&quot;,
+          &quot;Large genuine errors or strong impostor matches may reflect incorrect identity labels.&quot;
+        ],
+        &quot;causal_status&quot;: &quot;Hypotheses only; inspect exported cases before drawing conclusions.&quot;
+      }
+    },
+    &quot;MM&quot;: {
+      &quot;status&quot;: &quot;evaluated&quot;,
+      &quot;pair_diagnostics&quot;: [
+        {
+          &quot;split&quot;: &quot;calibration&quot;,
+          &quot;scenario&quot;: &quot;MM&quot;,
+          &quot;genuine&quot;: 1174,
+          &quot;impostor&quot;: 1174,
+          &quot;genuine_before_final_balance&quot;: 1174,
+          &quot;genuine_identity_count&quot;: 94,
+          &quot;total_split_identities&quot;: 128,
+          &quot;pairs_per_identity_cap&quot;: 20,
+          &quot;requested_per_class_cap&quot;: 10000,
+          &quot;protocol&quot;: &quot;custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol&quot;
+        },
+        {
+          &quot;split&quot;: &quot;test&quot;,
+          &quot;scenario&quot;: &quot;MM&quot;,
+          &quot;genuine&quot;: 2860,
+          &quot;impostor&quot;: 2860,
+          &quot;genuine_before_final_balance&quot;: 2860,
+          &quot;genuine_identity_count&quot;: 243,
+          &quot;total_split_identities&quot;: 299,
+          &quot;pairs_per_identity_cap&quot;: 20,
+          &quot;requested_per_class_cap&quot;: 10000,
+          &quot;protocol&quot;: &quot;custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol&quot;
+        }
+      ],
+      &quot;calibration_operating_point&quot;: {
+        &quot;threshold&quot;: 0.2777494788169861,
+        &quot;TP&quot;: 856,
+        &quot;FN&quot;: 318,
+        &quot;FP&quot;: 11,
+        &quot;TN&quot;: 1163,
+        &quot;FAR&quot;: {
+          &quot;value&quot;: 0.009369676320272573,
+          &quot;numerator&quot;: 11,
+          &quot;denominator&quot;: 1174
+        },
+        &quot;FRR&quot;: {
+          &quot;value&quot;: 0.2708688245315162,
+          &quot;numerator&quot;: 318,
+          &quot;denominator&quot;: 1174
+        },
+        &quot;TAR&quot;: {
+          &quot;value&quot;: 0.7291311754684838,
+          &quot;numerator&quot;: 856,
+          &quot;denominator&quot;: 1174
+        },
+        &quot;accuracy&quot;: {
+          &quot;value&quot;: 0.8598807495741057,
+          &quot;numerator&quot;: 2019,
+          &quot;denominator&quot;: 2348
+        },
+        &quot;precision&quot;: {
+          &quot;value&quot;: 0.9873125720876585,
+          &quot;numerator&quot;: 856,
+          &quot;denominator&quot;: 867
+        },
+        &quot;F1&quot;: {
+          &quot;value&quot;: 0.8388045075943165,
+          &quot;numerator&quot;: 1712,
+          &quot;denominator&quot;: 2041
+        },
+        &quot;specificity&quot;: {
+          &quot;value&quot;: 0.9906303236797275,
+          &quot;numerator&quot;: 1163,
+          &quot;denominator&quot;: 1174
+        },
+        &quot;balanced_accuracy&quot;: {
+          &quot;value&quot;: 0.8598807495741057,
+          &quot;components&quot;: [
+            {
+              &quot;value&quot;: 0.7291311754684838,
+              &quot;numerator&quot;: 856,
+              &quot;denominator&quot;: 1174
+            },
+            {
+              &quot;value&quot;: 0.9906303236797275,
+              &quot;numerator&quot;: 1163,
+              &quot;denominator&quot;: 1174
+            }
+          ]
+        }
+      },
+      &quot;test_at_frozen_threshold&quot;: {
+        &quot;threshold&quot;: 0.2777494788169861,
+        &quot;TP&quot;: 2134,
+        &quot;FN&quot;: 726,
+        &quot;FP&quot;: 18,
+        &quot;TN&quot;: 2842,
+        &quot;FAR&quot;: {
+          &quot;value&quot;: 0.006293706293706294,
+          &quot;numerator&quot;: 18,
+          &quot;denominator&quot;: 2860
+        },
+        &quot;FRR&quot;: {
+          &quot;value&quot;: 0.25384615384615383,
+          &quot;numerator&quot;: 726,
+          &quot;denominator&quot;: 2860
+        },
+        &quot;TAR&quot;: {
+          &quot;value&quot;: 0.7461538461538462,
+          &quot;numerator&quot;: 2134,
+          &quot;denominator&quot;: 2860
+        },
+        &quot;accuracy&quot;: {
+          &quot;value&quot;: 0.8699300699300699,
+          &quot;numerator&quot;: 4976,
+          &quot;denominator&quot;: 5720
+        },
+        &quot;precision&quot;: {
+          &quot;value&quot;: 0.991635687732342,
+          &quot;numerator&quot;: 2134,
+          &quot;denominator&quot;: 2152
+        },
+        &quot;F1&quot;: {
+          &quot;value&quot;: 0.8515562649640862,
+          &quot;numerator&quot;: 4268,
+          &quot;denominator&quot;: 5012
+        },
+        &quot;specificity&quot;: {
+          &quot;value&quot;: 0.9937062937062937,
+          &quot;numerator&quot;: 2842,
+          &quot;denominator&quot;: 2860
+        },
+        &quot;balanced_accuracy&quot;: {
+          &quot;value&quot;: 0.8699300699300699,
+          &quot;components&quot;: [
+            {
+              &quot;value&quot;: 0.7461538461538462,
+              &quot;numerator&quot;: 2134,
+              &quot;denominator&quot;: 2860
+            },
+            {
+              &quot;value&quot;: 0.9937062937062937,
+              &quot;numerator&quot;: 2842,
+              &quot;denominator&quot;: 2860
+            }
+          ]
+        }
+      },
+      &quot;calibration_EER&quot;: {
+        &quot;interpolated_EER&quot;: 0.14735945485519586,
+        &quot;closest_empirical_threshold&quot;: 0.1249036192893982,
+        &quot;closest_empirical_FAR&quot;: 0.14735945485519591,
+        &quot;closest_empirical_FRR&quot;: 0.14735945485519586,
+        &quot;genuine_count&quot;: 1174,
+        &quot;impostor_count&quot;: 1174,
+        &quot;interpretation&quot;: &quot;Interpolated curve statistic; see threshold CSV for integer-count realizable points.&quot;
+      },
+      &quot;test_EER_diagnostic&quot;: {
+        &quot;interpolated_EER&quot;: 0.12517482517482514,
+        &quot;closest_empirical_threshold&quot;: 0.1307869255542755,
+        &quot;closest_empirical_FAR&quot;: 0.12517482517482517,
+        &quot;closest_empirical_FRR&quot;: 0.12517482517482514,
+        &quot;genuine_count&quot;: 2860,
+        &quot;impostor_count&quot;: 2860,
+        &quot;interpretation&quot;: &quot;Interpolated curve statistic; see threshold CSV for integer-count realizable points.&quot;
+      },
+      &quot;ROC_AUC&quot;: {
+        &quot;calibration&quot;: {
+          &quot;value&quot;: 0.9213655320124561,
+          &quot;genuine_count&quot;: 1174,
+          &quot;impostor_count&quot;: 1174
+        },
+        &quot;test&quot;: {
+          &quot;value&quot;: 0.9334023668639052,
+          &quot;genuine_count&quot;: 2860,
+          &quot;impostor_count&quot;: 2860
+        }
+      },
+      &quot;FAR_resolution&quot;: {
+        &quot;calibration&quot;: 0.0008517887563884157,
+        &quot;test&quot;: 0.00034965034965034965
+      },
+      &quot;error_analysis&quot;: {
+        &quot;false_accept_count&quot;: 18,
+        &quot;false_reject_count&quot;: 726,
+        &quot;macro_identity_FRR&quot;: {
+          &quot;value&quot;: 0.2313443072702332,
+          &quot;sum_identity_FRR&quot;: 56.21666666666667,
+          &quot;identity_count&quot;: 243
+        },
+        &quot;hypotheses_to_check&quot;: [
+          &quot;Occlusion may remove identity cues.&quot;,
+          &quot;Pose, exposure, and alignment errors may degrade similarity.&quot;,
+          &quot;Large genuine errors or strong impostor matches may reflect incorrect identity labels.&quot;
+        ],
+        &quot;causal_status&quot;: &quot;Hypotheses only; inspect exported cases before drawing conclusions.&quot;
+      }
+    },
+    &quot;NN&quot;: {
+      &quot;status&quot;: &quot;unavailable&quot;,
+      &quot;reason&quot;: &quot;Insufficient distinct genuine/impostor pairs in calibration or test.&quot;,
+      &quot;pair_diagnostics&quot;: [
+        {
+          &quot;split&quot;: &quot;calibration&quot;,
+          &quot;scenario&quot;: &quot;NN&quot;,
+          &quot;genuine&quot;: 0,
+          &quot;impostor&quot;: 0,
+          &quot;genuine_before_final_balance&quot;: 0,
+          &quot;genuine_identity_count&quot;: 0,
+          &quot;total_split_identities&quot;: 128,
+          &quot;pairs_per_identity_cap&quot;: 20,
+          &quot;requested_per_class_cap&quot;: 10000,
+          &quot;protocol&quot;: &quot;custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol&quot;
+        }
+      ]
+    }
+  }
+}</pre>
+<p>Every operating rate includes counts. EER uses interpolation; inspect threshold CSVs for realizable rates. A zero observed FAR does not establish zero population risk, particularly when the impostor count is small. These custom sampled-pair results are not directly comparable to the paper's published benchmark numbers.</p>
+<figure><img src='figures/MM_confusion_and_balance.png' alt='MM_confusion_and_balance'><figcaption>Integer confusion counts and pair class counts support every rate; balanced sampled pairs do not imply real-world genuine/impostor prevalence.</figcaption></figure>
+<figure><img src='figures/MM_error_examples.png' alt='MM_error_examples'><figcaption>High-score impostor acceptances and low-score genuine rejections provide concrete cases for manual label, pose, occlusion, and alignment review.</figcaption></figure>
+<figure><img src='figures/MM_error_quality.png' alt='MM_error_quality'><figcaption>Brightness-stratified errors suggest whether exposure may contribute to failures; this association is not a causal explanation.</figcaption></figure>
+<figure><img src='figures/MM_far_frr.png' alt='MM_far_frr'><figcaption>Raising the acceptance threshold trades fewer false acceptances for more false rejections; test curves are diagnostic and never used for threshold choice.</figcaption></figure>
+<figure><img src='figures/MM_roc.png' alt='MM_roc'><figcaption>The ROC displays discrimination while the marked test point evaluates the calibration-selected security operating point.</figcaption></figure>
+<figure><img src='figures/MM_score_distributions.png' alt='MM_score_distributions'><figcaption>Greater genuine/impostor separation makes verification easier; the marked operating threshold is selected only on calibration identities.</figcaption></figure>
+<figure><img src='figures/NM_confusion_and_balance.png' alt='NM_confusion_and_balance'><figcaption>Integer confusion counts and pair class counts support every rate; balanced sampled pairs do not imply real-world genuine/impostor prevalence.</figcaption></figure>
+<figure><img src='figures/NM_error_examples.png' alt='NM_error_examples'><figcaption>High-score impostor acceptances and low-score genuine rejections provide concrete cases for manual label, pose, occlusion, and alignment review.</figcaption></figure>
+<figure><img src='figures/NM_error_quality.png' alt='NM_error_quality'><figcaption>Brightness-stratified errors suggest whether exposure may contribute to failures; this association is not a causal explanation.</figcaption></figure>
+<figure><img src='figures/NM_far_frr.png' alt='NM_far_frr'><figcaption>Raising the acceptance threshold trades fewer false acceptances for more false rejections; test curves are diagnostic and never used for threshold choice.</figcaption></figure>
+<figure><img src='figures/NM_roc.png' alt='NM_roc'><figcaption>The ROC displays discrimination while the marked test point evaluates the calibration-selected security operating point.</figcaption></figure>
+<figure><img src='figures/NM_score_distributions.png' alt='NM_score_distributions'><figcaption>Greater genuine/impostor separation makes verification easier; the marked operating threshold is selected only on calibration identities.</figcaption></figure>
+<h2>Reproducibility and references</h2>
+<p>See run_config.json, environment.json, manifest.csv, pair CSVs, model hashes and source_snapshot.py. Commit the reviewed code and record its Git commit.</p>
+<p>Huber et al., Mask-invariant Face Recognition through Template-level Knowledge Distillation, FG 2021, DOI: 10.1109/FG52635.2021.9667081. <a href='https://github.com/fdbtrs/Masked-Face-Recognition-KD'>Official repository</a>.</p></html>

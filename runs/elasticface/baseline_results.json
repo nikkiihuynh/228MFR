@@ -1,0 +1,597 @@
+{
+  "provenance": {
+    "method": "ElasticFace-Arc frozen IResNet-100 + cosine similarity",
+    "backbone_sha256": "9faf61116c065e99ee47524e7e751c8a4e7f786db8178e4369760a4017e5848b",
+    "checkpoint_sha256": "096075e947b3aab1f36d90741082496e459234e9b52adfd549136b32dc1f6eca",
+    "checkpoint_name": "ElasticFaceArcAug_backbone.pth",
+    "alignment": "mtcnn",
+    "normalization": "half",
+    "channel_order": "RGB",
+    "flip_test": false,
+    "device": "cpu",
+    "training": "none: pretrained model evaluation; threshold fitted on calibration identities"
+  },
+  "seed": 42,
+  "target_calibration_FAR": 0.01,
+  "threshold_rationale": "Maximize empirical calibration TAR while FAR is at or below the requested budget; freeze before testing.",
+  "pair_dependence": "Pairs share identities/images; rate denominators are pair counts, not independent people.",
+  "scope": "Within-dataset transfer evaluation, not reproduction of the paper benchmark or KD training.",
+  "scenarios": {
+    "NM": {
+      "status": "evaluated",
+      "pair_diagnostics": [
+        {
+          "split": "calibration",
+          "scenario": "NM",
+          "genuine": 1764,
+          "impostor": 1764,
+          "genuine_before_final_balance": 1764,
+          "genuine_identity_count": 119,
+          "total_split_identities": 128,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        },
+        {
+          "split": "test",
+          "scenario": "NM",
+          "genuine": 4270,
+          "impostor": 4270,
+          "genuine_before_final_balance": 4270,
+          "genuine_identity_count": 287,
+          "total_split_identities": 299,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        }
+      ],
+      "calibration_operating_point": {
+        "threshold": 0.20953702926635742,
+        "TP": 1134,
+        "FN": 630,
+        "FP": 17,
+        "TN": 1747,
+        "FAR": {
+          "value": 0.00963718820861678,
+          "numerator": 17,
+          "denominator": 1764
+        },
+        "FRR": {
+          "value": 0.35714285714285715,
+          "numerator": 630,
+          "denominator": 1764
+        },
+        "TAR": {
+          "value": 0.6428571428571429,
+          "numerator": 1134,
+          "denominator": 1764
+        },
+        "accuracy": {
+          "value": 0.816609977324263,
+          "numerator": 2881,
+          "denominator": 3528
+        },
+        "precision": {
+          "value": 0.9852302345786272,
+          "numerator": 1134,
+          "denominator": 1151
+        },
+        "F1": {
+          "value": 0.7780445969125215,
+          "numerator": 2268,
+          "denominator": 2915
+        },
+        "specificity": {
+          "value": 0.9903628117913832,
+          "numerator": 1747,
+          "denominator": 1764
+        },
+        "balanced_accuracy": {
+          "value": 0.816609977324263,
+          "components": [
+            {
+              "value": 0.6428571428571429,
+              "numerator": 1134,
+              "denominator": 1764
+            },
+            {
+              "value": 0.9903628117913832,
+              "numerator": 1747,
+              "denominator": 1764
+            }
+          ]
+        }
+      },
+      "test_at_frozen_threshold": {
+        "threshold": 0.20953702926635742,
+        "TP": 2794,
+        "FN": 1476,
+        "FP": 34,
+        "TN": 4236,
+        "FAR": {
+          "value": 0.007962529274004685,
+          "numerator": 34,
+          "denominator": 4270
+        },
+        "FRR": {
+          "value": 0.34566744730679155,
+          "numerator": 1476,
+          "denominator": 4270
+        },
+        "TAR": {
+          "value": 0.6543325526932084,
+          "numerator": 2794,
+          "denominator": 4270
+        },
+        "accuracy": {
+          "value": 0.8231850117096019,
+          "numerator": 7030,
+          "denominator": 8540
+        },
+        "precision": {
+          "value": 0.987977369165488,
+          "numerator": 2794,
+          "denominator": 2828
+        },
+        "F1": {
+          "value": 0.7872640180332489,
+          "numerator": 5588,
+          "denominator": 7098
+        },
+        "specificity": {
+          "value": 0.9920374707259954,
+          "numerator": 4236,
+          "denominator": 4270
+        },
+        "balanced_accuracy": {
+          "value": 0.8231850117096019,
+          "components": [
+            {
+              "value": 0.6543325526932084,
+              "numerator": 2794,
+              "denominator": 4270
+            },
+            {
+              "value": 0.9920374707259954,
+              "numerator": 4236,
+              "denominator": 4270
+            }
+          ]
+        }
+      },
+      "calibration_EER": {
+        "interpolated_EER": 0.1507936507936508,
+        "closest_empirical_threshold": 0.08939693868160248,
+        "closest_empirical_FAR": 0.15079365079365079,
+        "closest_empirical_FRR": 0.1507936507936508,
+        "genuine_count": 1764,
+        "impostor_count": 1764,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "test_EER_diagnostic": {
+        "interpolated_EER": 0.1484777517564403,
+        "closest_empirical_threshold": 0.0878087505698204,
+        "closest_empirical_FAR": 0.1484777517564403,
+        "closest_empirical_FRR": 0.1484777517564403,
+        "genuine_count": 4270,
+        "impostor_count": 4270,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "ROC_AUC": {
+        "calibration": {
+          "value": 0.9194876363243711,
+          "genuine_count": 1764,
+          "impostor_count": 1764
+        },
+        "test": {
+          "value": 0.9210494216498746,
+          "genuine_count": 4270,
+          "impostor_count": 4270
+        }
+      },
+      "FAR_resolution": {
+        "calibration": 0.0005668934240362812,
+        "test": 0.000234192037470726
+      },
+      "error_analysis": {
+        "false_accept_count": 34,
+        "false_reject_count": 1476,
+        "macro_identity_FRR": {
+          "value": 0.33072147558210274,
+          "sum_identity_FRR": 94.91706349206349,
+          "identity_count": 287
+        },
+        "hypotheses_to_check": [
+          "Occlusion may remove identity cues.",
+          "Pose, exposure, and alignment errors may degrade similarity.",
+          "Large genuine errors or strong impostor matches may reflect incorrect identity labels."
+        ],
+        "causal_status": "Hypotheses only; inspect exported cases before drawing conclusions."
+      }
+    },
+    "MM": {
+      "status": "evaluated",
+      "pair_diagnostics": [
+        {
+          "split": "calibration",
+          "scenario": "MM",
+          "genuine": 1174,
+          "impostor": 1174,
+          "genuine_before_final_balance": 1174,
+          "genuine_identity_count": 94,
+          "total_split_identities": 128,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        },
+        {
+          "split": "test",
+          "scenario": "MM",
+          "genuine": 2860,
+          "impostor": 2860,
+          "genuine_before_final_balance": 2860,
+          "genuine_identity_count": 243,
+          "total_split_identities": 299,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        }
+      ],
+      "calibration_operating_point": {
+        "threshold": 0.23862865567207336,
+        "TP": 854,
+        "FN": 320,
+        "FP": 10,
+        "TN": 1164,
+        "FAR": {
+          "value": 0.008517887563884156,
+          "numerator": 10,
+          "denominator": 1174
+        },
+        "FRR": {
+          "value": 0.272572402044293,
+          "numerator": 320,
+          "denominator": 1174
+        },
+        "TAR": {
+          "value": 0.727427597955707,
+          "numerator": 854,
+          "denominator": 1174
+        },
+        "accuracy": {
+          "value": 0.8594548551959114,
+          "numerator": 2018,
+          "denominator": 2348
+        },
+        "precision": {
+          "value": 0.9884259259259259,
+          "numerator": 854,
+          "denominator": 864
+        },
+        "F1": {
+          "value": 0.8380765456329735,
+          "numerator": 1708,
+          "denominator": 2038
+        },
+        "specificity": {
+          "value": 0.9914821124361158,
+          "numerator": 1164,
+          "denominator": 1174
+        },
+        "balanced_accuracy": {
+          "value": 0.8594548551959114,
+          "components": [
+            {
+              "value": 0.727427597955707,
+              "numerator": 854,
+              "denominator": 1174
+            },
+            {
+              "value": 0.9914821124361158,
+              "numerator": 1164,
+              "denominator": 1174
+            }
+          ]
+        }
+      },
+      "test_at_frozen_threshold": {
+        "threshold": 0.23862865567207336,
+        "TP": 2151,
+        "FN": 709,
+        "FP": 24,
+        "TN": 2836,
+        "FAR": {
+          "value": 0.008391608391608392,
+          "numerator": 24,
+          "denominator": 2860
+        },
+        "FRR": {
+          "value": 0.2479020979020979,
+          "numerator": 709,
+          "denominator": 2860
+        },
+        "TAR": {
+          "value": 0.7520979020979021,
+          "numerator": 2151,
+          "denominator": 2860
+        },
+        "accuracy": {
+          "value": 0.8718531468531469,
+          "numerator": 4987,
+          "denominator": 5720
+        },
+        "precision": {
+          "value": 0.9889655172413793,
+          "numerator": 2151,
+          "denominator": 2175
+        },
+        "F1": {
+          "value": 0.8544190665342601,
+          "numerator": 4302,
+          "denominator": 5035
+        },
+        "specificity": {
+          "value": 0.9916083916083916,
+          "numerator": 2836,
+          "denominator": 2860
+        },
+        "balanced_accuracy": {
+          "value": 0.8718531468531469,
+          "components": [
+            {
+              "value": 0.7520979020979021,
+              "numerator": 2151,
+              "denominator": 2860
+            },
+            {
+              "value": 0.9916083916083916,
+              "numerator": 2836,
+              "denominator": 2860
+            }
+          ]
+        }
+      },
+      "calibration_EER": {
+        "interpolated_EER": 0.14310051107325383,
+        "closest_empirical_threshold": 0.10461690276861191,
+        "closest_empirical_FAR": 0.14310051107325383,
+        "closest_empirical_FRR": 0.14310051107325383,
+        "genuine_count": 1174,
+        "impostor_count": 1174,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "test_EER_diagnostic": {
+        "interpolated_EER": 0.1332167832167832,
+        "closest_empirical_threshold": 0.11542850732803345,
+        "closest_empirical_FAR": 0.1332167832167832,
+        "closest_empirical_FRR": 0.1332167832167832,
+        "genuine_count": 2860,
+        "impostor_count": 2860,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "ROC_AUC": {
+        "calibration": {
+          "value": 0.9226867477921694,
+          "genuine_count": 1174,
+          "impostor_count": 1174
+        },
+        "test": {
+          "value": 0.9283416059465012,
+          "genuine_count": 2860,
+          "impostor_count": 2860
+        }
+      },
+      "FAR_resolution": {
+        "calibration": 0.0008517887563884157,
+        "test": 0.00034965034965034965
+      },
+      "error_analysis": {
+        "false_accept_count": 24,
+        "false_reject_count": 709,
+        "macro_identity_FRR": {
+          "value": 0.22229080932784637,
+          "sum_identity_FRR": 54.016666666666666,
+          "identity_count": 243
+        },
+        "hypotheses_to_check": [
+          "Occlusion may remove identity cues.",
+          "Pose, exposure, and alignment errors may degrade similarity.",
+          "Large genuine errors or strong impostor matches may reflect incorrect identity labels."
+        ],
+        "causal_status": "Hypotheses only; inspect exported cases before drawing conclusions."
+      }
+    },
+    "NN": {
+      "status": "evaluated",
+      "pair_diagnostics": [
+        {
+          "split": "calibration",
+          "scenario": "NN",
+          "genuine": 1665,
+          "impostor": 1665,
+          "genuine_before_final_balance": 1665,
+          "genuine_identity_count": 111,
+          "total_split_identities": 128,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        },
+        {
+          "split": "test",
+          "scenario": "NN",
+          "genuine": 3780,
+          "impostor": 3780,
+          "genuine_before_final_balance": 3780,
+          "genuine_identity_count": 254,
+          "total_split_identities": 299,
+          "pairs_per_identity_cap": 20,
+          "requested_per_class_cap": 10000,
+          "protocol": "custom fixed-seed pairs; NOT the supplied masked_pairs.txt benchmark protocol"
+        }
+      ],
+      "calibration_operating_point": {
+        "threshold": 0.2542560398578644,
+        "TP": 1207,
+        "FN": 458,
+        "FP": 16,
+        "TN": 1649,
+        "FAR": {
+          "value": 0.00960960960960961,
+          "numerator": 16,
+          "denominator": 1665
+        },
+        "FRR": {
+          "value": 0.27507507507507506,
+          "numerator": 458,
+          "denominator": 1665
+        },
+        "TAR": {
+          "value": 0.7249249249249249,
+          "numerator": 1207,
+          "denominator": 1665
+        },
+        "accuracy": {
+          "value": 0.8576576576576577,
+          "numerator": 2856,
+          "denominator": 3330
+        },
+        "precision": {
+          "value": 0.9869174161896974,
+          "numerator": 1207,
+          "denominator": 1223
+        },
+        "F1": {
+          "value": 0.8358725761772853,
+          "numerator": 2414,
+          "denominator": 2888
+        },
+        "specificity": {
+          "value": 0.9903903903903903,
+          "numerator": 1649,
+          "denominator": 1665
+        },
+        "balanced_accuracy": {
+          "value": 0.8576576576576576,
+          "components": [
+            {
+              "value": 0.7249249249249249,
+              "numerator": 1207,
+              "denominator": 1665
+            },
+            {
+              "value": 0.9903903903903903,
+              "numerator": 1649,
+              "denominator": 1665
+            }
+          ]
+        }
+      },
+      "test_at_frozen_threshold": {
+        "threshold": 0.2542560398578644,
+        "TP": 2709,
+        "FN": 1071,
+        "FP": 28,
+        "TN": 3752,
+        "FAR": {
+          "value": 0.007407407407407408,
+          "numerator": 28,
+          "denominator": 3780
+        },
+        "FRR": {
+          "value": 0.2833333333333333,
+          "numerator": 1071,
+          "denominator": 3780
+        },
+        "TAR": {
+          "value": 0.7166666666666667,
+          "numerator": 2709,
+          "denominator": 3780
+        },
+        "accuracy": {
+          "value": 0.8546296296296296,
+          "numerator": 6461,
+          "denominator": 7560
+        },
+        "precision": {
+          "value": 0.989769820971867,
+          "numerator": 2709,
+          "denominator": 2737
+        },
+        "F1": {
+          "value": 0.8313641245972073,
+          "numerator": 5418,
+          "denominator": 6517
+        },
+        "specificity": {
+          "value": 0.9925925925925926,
+          "numerator": 3752,
+          "denominator": 3780
+        },
+        "balanced_accuracy": {
+          "value": 0.8546296296296296,
+          "components": [
+            {
+              "value": 0.7166666666666667,
+              "numerator": 2709,
+              "denominator": 3780
+            },
+            {
+              "value": 0.9925925925925926,
+              "numerator": 3752,
+              "denominator": 3780
+            }
+          ]
+        }
+      },
+      "calibration_EER": {
+        "interpolated_EER": 0.10630630630630633,
+        "closest_empirical_threshold": 0.12993043661117554,
+        "closest_empirical_FAR": 0.1063063063063063,
+        "closest_empirical_FRR": 0.10630630630630633,
+        "genuine_count": 1665,
+        "impostor_count": 1665,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "test_EER_diagnostic": {
+        "interpolated_EER": 0.10423280423280423,
+        "closest_empirical_threshold": 0.12349753826856613,
+        "closest_empirical_FAR": 0.10423280423280423,
+        "closest_empirical_FRR": 0.10423280423280423,
+        "genuine_count": 3780,
+        "impostor_count": 3780,
+        "interpretation": "Interpolated curve statistic; see threshold CSV for integer-count realizable points."
+      },
+      "ROC_AUC": {
+        "calibration": {
+          "value": 0.95731298866434,
+          "genuine_count": 1665,
+          "impostor_count": 1665
+        },
+        "test": {
+          "value": 0.9538263206517175,
+          "genuine_count": 3780,
+          "impostor_count": 3780
+        }
+      },
+      "FAR_resolution": {
+        "calibration": 0.0006006006006006006,
+        "test": 0.00026455026455026457
+      },
+      "error_analysis": {
+        "false_accept_count": 28,
+        "false_reject_count": 1071,
+        "macro_identity_FRR": {
+          "value": 0.28267716535433074,
+          "sum_identity_FRR": 71.80000000000001,
+          "identity_count": 254
+        },
+        "hypotheses_to_check": [
+          "Occlusion may remove identity cues.",
+          "Pose, exposure, and alignment errors may degrade similarity.",
+          "Large genuine errors or strong impostor matches may reflect incorrect identity labels."
+        ],
+        "causal_status": "Hypotheses only; inspect exported cases before drawing conclusions."
+      }
+    }
+  }
+}

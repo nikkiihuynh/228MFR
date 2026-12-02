@@ -1,0 +1,37 @@
+{
+  "threshold": 0.4186391830444336,
+  "pairs": 5,
+  "victims": 2,
+  "attackers": 2,
+  "attack_success_rate_printed_mask": {
+    "value": 0.0,
+    "numerator": 0,
+    "denominator": 5
+  },
+  "acceptance_rate_plain_masked_impostor_same_pairs": {
+    "value": 0.0,
+    "numerator": 0,
+    "denominator": 5
+  },
+  "mean_score_printed_mask": 0.15935293398797512,
+  "mean_score_plain_masked": 0.014112538844347,
+  "victims_breached_at_least_once": {
+    "value": 0.0,
+    "numerator": 0,
+    "denominator": 2
+  },
+  "model": "MaskInv frozen IResNet-100 + cosine similarity",
+  "source_run": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\228MFR\\runs\\maskinv_abr",
+  "ordinary_NM_impostor_FAR_at_same_threshold_test": {
+    "value": 0.0,
+    "numerator": 0,
+    "denominator": 5
+  },
+  "mask_top_row": 66,
+  "blend": 4,
+  "limitations": [
+    "Limitations include it being a digital composite rather than a physical print/replay attack; there is no liveness or PAD evaluated.",
+    "The image pairs share victims and attackers, so counts are not independent trials.",
+    "The threshold is frozen from NM calibration, so nothing is tuned on the attack data."
+  ]
+}

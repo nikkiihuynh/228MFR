@@ -151,6 +151,11 @@ python attack_test.py --run runs/elasticface --repo external/Masked-Face-Recogni
 For each test victim, it pastes the victim's unmasked lower face over a different person's masked photo, and scores the result against the victim's unmasked reference.
 Output: `attack_results.json`, `attack_pairs_scores.csv`, and `attack_examples.png` (victim reference, attacker's masked photo, and composite), each within the respective model's attack directory.
 **This is a digital composite rather than a physical print or replay attack.**
+
+### Experimental Results
+
+Results from existing runs can be found in the runs/ directory.
+
 ## References and licensing
 
 1. Huber, M., Boutros, F., Kirchbuchner, F., and Damer, N. *Mask-invariant Face Recognition through Template-level Knowledge Distillation*. FG 2021. DOI: [10.1109/FG52635.2021.9667081](https://doi.org/10.1109/FG52635.2021.9667081). [Paper](https://arxiv.org/abs/2112.05646).

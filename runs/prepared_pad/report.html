@@ -1,0 +1,67 @@
+<!doctype html><html lang='en'><meta charset='utf-8'><title>Masked-face checkpoint outputs</title>
+<style>body{font:16px system-ui;max-width:1100px;margin:40px auto;padding:0 24px;color:#172033}img{max-width:100%}pre{white-space:pre-wrap;background:#f1f5f9;padding:18px}figure{margin:30px 0}h2{margin-top:45px}</style>
+<h1>Masked-face verification: checkpoint evidence</h1>
+<p>Review scaffold. Add team, proposal changes, verified provenance and interpretation; prepare the final 3-4 page IEEE/ACM PDF separately.</p>
+<h2>I. Problem statement and motivation</h2>
+<p>Test the feasibility of verifying a claimed identity when a probe face is masked, using an unmasked reference. False acceptance can permit unauthorized access; false rejection can deny a legitimate user. Compare NM with MM and NN where sufficient images exist.</p>
+<p>Team action: state project nature, security setting and any scope changes since the proposal in a different text color.</p>
+<h2>II. Data engineering</h2>
+<h3>Supplied provenance metadata (verify before submission)</h3>
+<pre>{
+  &quot;name&quot;: &quot;Real Masked Face Dataset (RMFD)&quot;,
+  &quot;origin_url&quot;: &quot;https://github.com/deenovita/RWMFD&quot;,
+  &quot;citation&quot;: &quot;https://arxiv.org/pdf/2003.09093&quot;,
+  &quot;license&quot;: &quot;N/A&quot;,
+  &quot;access_terms&quot;: &quot;Open Source&quot;,
+  &quot;sessions&quot;: &quot;Unknown: do not interpret filename prefixes as sessions without documentation&quot;,
+  &quot;identity_mapping_verified&quot;: false,
+  &quot;notes&quot;: &quot;&quot;
+}</pre>
+<h3>Measured dataset summary</h3><pre>{
+  &quot;scanned_images&quot;: 893,
+  &quot;status_counts&quot;: {
+    &quot;excluded&quot;: 874,
+    &quot;ok&quot;: 18,
+    &quot;quarantined&quot;: 1
+  },
+  &quot;retained_split_counts&quot;: {
+    &quot;calibration&quot;: {
+      &quot;images&quot;: 11,
+      &quot;identities&quot;: 2,
+      &quot;conditions&quot;: {
+        &quot;masked&quot;: 9,
+        &quot;unmasked&quot;: 2
+      }
+    },
+    &quot;test&quot;: {
+      &quot;images&quot;: 7,
+      &quot;identities&quot;: 2,
+      &quot;conditions&quot;: {
+        &quot;masked&quot;: 5,
+        &quot;unmasked&quot;: 2
+      }
+    }
+  },
+  &quot;sessions&quot;: &quot;unknown&quot;,
+  &quot;outlier_rows&quot;: 5,
+  &quot;identity_names_are_provisional&quot;: true,
+  &quot;limitations&quot;: [
+    &quot;No demographic, session, spoof/live, or provenance labels inferred from faces or filenames.&quot;,
+    &quot;Exact duplicate checks do not establish absence of near duplicates or mislabeled identities.&quot;,
+    &quot;Pretrained-model training identities may overlap this dataset; their overlap is unknown.&quot;
+  ]
+}</pre>
+<p>EXIF orientation, strict RGB decoding, minimum-size validation, configured 112x112 preprocessing, exact-duplicate quarantine, and identity-disjoint splits are recorded in manifest.csv. Sessions, demographics and live/spoof labels are unknown.</p>
+<h2>III. Exploratory data analysis</h2>
+<figure><img src='figures/01_univariate_histograms.png' alt='01_univariate_histograms'><figcaption>Compare masked and unmasked image statistics to identify quality and resolution shifts before exclusions.</figcaption></figure>
+<figure><img src='figures/02_quality_boxplots.png' alt='02_quality_boxplots'><figcaption>Boxes show medians and spread by mask state; extreme points are listed separately in the IQR outlier audit.</figcaption></figure>
+<figure><img src='figures/03_correlations.png' alt='03_correlations'><figcaption>Correlations expose redundant image statistics; constant-feature correlations are undefined in the CSV and rendered as zero.</figcaption></figure>
+<figure><img src='figures/04_bivariate_scatter.png' alt='04_bivariate_scatter'><figcaption>A fixed-seed sample of at most 5,000 images relates quality and geometry to mask labels without treating identity IDs as numeric features.</figcaption></figure>
+<figure><img src='figures/05_class_balance.png' alt='05_class_balance'><figcaption>Imbalance motivates capped genuine pairs per identity, balanced impostor sampling, and macro identity error rates rather than image oversampling.</figcaption></figure>
+<figure><img src='figures/06_cleaning_and_overlap.png' alt='06_cleaning_and_overlap'><figcaption>Training identities that also occur in verification are excluded before fitting any reduction or selecting thresholds.</figcaption></figure>
+<figure><img src='figures/07_preprocessing_examples.png' alt='07_preprocessing_examples'><figcaption>Original and processed samples make cropping, padding, and alignment artifacts inspectable before baseline evaluation.</figcaption></figure>
+<h2>IV. Baseline implementation and preliminary results</h2>
+<p>Baseline has not been run. Supply the upstream pretrained MaskInv checkpoint and execute the baseline command in README.md. No performance numbers are fabricated.</p>
+<h2>Reproducibility and references</h2>
+<p>See run_config.json, environment.json, manifest.csv, pair CSVs, model hashes and source_snapshot.py. Commit the reviewed code and record its Git commit.</p>
+<p>Huber et al., Mask-invariant Face Recognition through Template-level Knowledge Distillation, FG 2021, DOI: 10.1109/FG52635.2021.9667081. <a href='https://github.com/fdbtrs/Masked-Face-Recognition-KD'>Official repository</a>.</p></html>

@@ -1,0 +1,55 @@
+{
+  "data_root": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\Datasets\\RMFD",
+  "output": "runs\\prepared_aligned",
+  "structure": null,
+  "evaluate_run": null,
+  "metadata": "dataset_metadata.json",
+  "aliases": null,
+  "alignment": "mtcnn",
+  "multiple_faces": "reject",
+  "min_side": 16,
+  "seed": 42,
+  "calibration_fraction": 0.3,
+  "baseline": "none",
+  "repo": null,
+  "checkpoint": null,
+  "device": "cpu",
+  "batch_size": 32,
+  "torch_threads": 1,
+  "normalization": "half",
+  "channel_order": "RGB",
+  "flip_test": false,
+  "target_far": 0.01,
+  "scenarios": [
+    "NM",
+    "MM",
+    "NN"
+  ],
+  "pairs_per_identity": 20,
+  "max_pairs_per_class": 10000,
+  "pca_components": 64,
+  "pca_fit_cap": 5000,
+  "source_git": {
+    "commit": null,
+    "dirty": null
+  },
+  "source_sha256": "95f70b0854ced905d7e3cc339706d8fac837d1f230942def38849d16312a9544",
+  "dataset_metadata": {
+    "name": "Real Masked Face Dataset (RMFD)",
+    "origin_url": "https://github.com/deenovita/RWMFD",
+    "citation": "https://arxiv.org/pdf/2003.09093",
+    "license": "N/A",
+    "access_terms": "Open Source",
+    "sessions": "Unknown: do not interpret filename prefixes as sessions without documentation",
+    "identity_mapping_verified": false,
+    "notes": ""
+  },
+  "dataset_root": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\Datasets\\RMFD",
+  "cache_root": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\checkpoint\\runs\\prepared_aligned",
+  "supplied_pairs_file": {
+    "present": true,
+    "sha256": "d3531f19843214d91f2b4eea6a07f48591e7b77d6f32a07c8ef633e91e993440",
+    "used": false,
+    "reason": "Unknown format; custom disjoint protocol generated instead. See README."
+  }
+}

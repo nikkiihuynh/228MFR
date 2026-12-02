@@ -1,0 +1,11 @@
+sample_a,sample_b,genuine,identity_a,identity_b,split,scenario
+a2f7c54ca2df3b921cfb9cc4,0237a129f153b09ef8b5d243,0,luyi,qiqi,test,NM
+1dccba4ba9d97c660b28bc6a,791c932f0b11f7c1c3e9d17f,0,qiqi,luyi,test,NM
+1dccba4ba9d97c660b28bc6a,9927e32cb2f006bc5e0432de,1,qiqi,qiqi,test,NM
+1dccba4ba9d97c660b28bc6a,825d1e044f4865b03e058d56,0,qiqi,luyi,test,NM
+a2f7c54ca2df3b921cfb9cc4,791c932f0b11f7c1c3e9d17f,1,luyi,luyi,test,NM
+a2f7c54ca2df3b921cfb9cc4,825d1e044f4865b03e058d56,1,luyi,luyi,test,NM
+a2f7c54ca2df3b921cfb9cc4,9927e32cb2f006bc5e0432de,0,luyi,qiqi,test,NM
+a2f7c54ca2df3b921cfb9cc4,09a06687389535db5c6d82fe,1,luyi,luyi,test,NM
+1dccba4ba9d97c660b28bc6a,09a06687389535db5c6d82fe,0,qiqi,luyi,test,NM
+1dccba4ba9d97c660b28bc6a,0237a129f153b09ef8b5d243,1,qiqi,qiqi,test,NM

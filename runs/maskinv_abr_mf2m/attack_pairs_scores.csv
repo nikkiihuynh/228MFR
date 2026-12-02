@@ -1,0 +1,3 @@
+victim_identity,victim_sample,victim_path,attacker_identity,attacker_sample,attacker_path,raw_score,composite_score
+qiqi,1dccba4ba9d97c660b28bc6a,processed/1dccba4ba9d97c660b28bc6a.png,luyi,a2f7c54ca2df3b921cfb9cc4,processed/a2f7c54ca2df3b921cfb9cc4.png,0.1580444574356079,0.2121214121580124
+luyi,a2f7c54ca2df3b921cfb9cc4,processed/a2f7c54ca2df3b921cfb9cc4.png,qiqi,1dccba4ba9d97c660b28bc6a,processed/1dccba4ba9d97c660b28bc6a.png,0.1580444574356079,0.16915246844291687

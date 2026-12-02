@@ -1,0 +1,12 @@
+{
+  "python": "3.10.2",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "numpy": "1.26.4",
+  "pandas": "2.3.3",
+  "Pillow": "10.2.0",
+  "scipy": "1.15.3",
+  "scikit-learn": "1.7.2",
+  "matplotlib": "3.10.9",
+  "torch": "2.2.2",
+  "facenet-pytorch": "2.6.0"
+}

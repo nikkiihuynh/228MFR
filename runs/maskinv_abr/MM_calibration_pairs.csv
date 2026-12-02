@@ -1,0 +1,13 @@
+sample_a,sample_b,genuine,identity_a,identity_b,split,scenario
+97eb9a64f17a63a0877265b4,aa8d3059dc887e709cbaa8ad,0,shuqi,tankai,calibration,MM
+97eb9a64f17a63a0877265b4,fd79d72b8cad1edce251694e,1,shuqi,shuqi,calibration,MM
+b39f6df45aec5303810d880e,fd79d72b8cad1edce251694e,0,tankai,shuqi,calibration,MM
+97eb9a64f17a63a0877265b4,c26e212072d59e13ffd0c6eb,1,shuqi,shuqi,calibration,MM
+c26e212072d59e13ffd0c6eb,fd79d72b8cad1edce251694e,1,shuqi,shuqi,calibration,MM
+aa8d3059dc887e709cbaa8ad,b39f6df45aec5303810d880e,1,tankai,tankai,calibration,MM
+3ccc43b177303baa762d7eba,b39f6df45aec5303810d880e,1,tankai,tankai,calibration,MM
+b39f6df45aec5303810d880e,c26e212072d59e13ffd0c6eb,0,tankai,shuqi,calibration,MM
+97eb9a64f17a63a0877265b4,b39f6df45aec5303810d880e,0,shuqi,tankai,calibration,MM
+aa8d3059dc887e709cbaa8ad,c26e212072d59e13ffd0c6eb,0,tankai,shuqi,calibration,MM
+3ccc43b177303baa762d7eba,aa8d3059dc887e709cbaa8ad,1,tankai,tankai,calibration,MM
+3ccc43b177303baa762d7eba,97eb9a64f17a63a0877265b4,0,tankai,shuqi,calibration,MM

@@ -1,0 +1,9 @@
+{
+  "01_univariate_histograms": "Compare masked and unmasked image statistics to identify quality and resolution shifts before exclusions.",
+  "02_quality_boxplots": "Boxes show medians and spread by mask state; extreme points are listed separately in the IQR outlier audit.",
+  "03_correlations": "Correlations expose redundant image statistics; constant-feature correlations are undefined in the CSV and rendered as zero.",
+  "04_bivariate_scatter": "A fixed-seed sample of at most 5,000 images relates quality and geometry to mask labels without treating identity IDs as numeric features.",
+  "05_class_balance": "Imbalance motivates capped genuine pairs per identity, balanced impostor sampling, and macro identity error rates rather than image oversampling.",
+  "06_cleaning_and_overlap": "Training identities that also occur in verification are excluded before fitting any reduction or selecting thresholds.",
+  "07_preprocessing_examples": "Original and processed samples make cropping, padding, and alignment artifacts inspectable before baseline evaluation."
+}

@@ -1,0 +1,3 @@
+duplicate_group,sample_id,relative_path,label_conflict,retained
+34a017631d6d197185c27c1f,34a017631d6d197185c27c1f,train/unmasked/shuqi/1_0_shuqi_0003.jpg,False,True
+34a017631d6d197185c27c1f,daab8192f466405e2189f19f,train/unmasked/shuqi/1_0_shuqi_0163.jpg,False,False

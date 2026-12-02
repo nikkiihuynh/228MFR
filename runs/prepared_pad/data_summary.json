@@ -1,0 +1,34 @@
+{
+  "scanned_images": 893,
+  "status_counts": {
+    "excluded": 874,
+    "ok": 18,
+    "quarantined": 1
+  },
+  "retained_split_counts": {
+    "calibration": {
+      "images": 11,
+      "identities": 2,
+      "conditions": {
+        "masked": 9,
+        "unmasked": 2
+      }
+    },
+    "test": {
+      "images": 7,
+      "identities": 2,
+      "conditions": {
+        "masked": 5,
+        "unmasked": 2
+      }
+    }
+  },
+  "sessions": "unknown",
+  "outlier_rows": 5,
+  "identity_names_are_provisional": true,
+  "limitations": [
+    "No demographic, session, spoof/live, or provenance labels inferred from faces or filenames.",
+    "Exact duplicate checks do not establish absence of near duplicates or mislabeled identities.",
+    "Pretrained-model training identities may overlap this dataset; their overlap is unknown."
+  ]
+}

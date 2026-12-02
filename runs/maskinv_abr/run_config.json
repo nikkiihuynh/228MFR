@@ -1,0 +1,52 @@
+{
+  "model_name": "MaskInv",
+  "reuse_train_overlap": "none",
+  "data_root": null,
+  "output": "runs\\maskinv_abr",
+  "structure": null,
+  "evaluate_run": "runs\\prepared_abr_aligned",
+  "metadata": null,
+  "aliases": null,
+  "alignment": "mtcnn",
+  "multiple_faces": "reject",
+  "min_side": 16,
+  "seed": 42,
+  "calibration_fraction": 0.3,
+  "baseline": "maskinv",
+  "repo": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\checkpoint\\external\\Masked-Face-Recognition-KD",
+  "checkpoint": "weights\\MaskInvHG_backbone.pth",
+  "device": "cpu",
+  "batch_size": 32,
+  "torch_threads": 1,
+  "normalization": "half",
+  "channel_order": "RGB",
+  "flip_test": false,
+  "target_far": 0.01,
+  "reuse_max_per_identity": 0,
+  "scenarios": [
+    "NM",
+    "MM",
+    "NN"
+  ],
+  "pairs_per_identity": 20,
+  "max_pairs_per_class": 10000,
+  "pca_components": 64,
+  "pca_fit_cap": 5000,
+  "source_git": {
+    "commit": "7013eac91cacac44d1bfca7a9322a0af8cdad25a",
+    "dirty": true
+  },
+  "source_sha256": "ee6991fabf1498cd7710084bbdf2965224b5c3cd4ac8f822bcaad8c9816d495d",
+  "dataset_metadata": {
+    "name": "Real Masked Face Dataset (RMFD)",
+    "origin_url": "https://github.com/deenovita/RWMFD",
+    "citation": "https://arxiv.org/pdf/2003.09093",
+    "license": "N/A",
+    "access_terms": "Open Source",
+    "sessions": "Unknown: do not interpret filename prefixes as sessions without documentation",
+    "identity_mapping_verified": false,
+    "notes": ""
+  },
+  "dataset_root": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\Datasets\\RMFD_abridged",
+  "cache_root": "C:\\Users\\admin\\Documents\\2 - Career\\Masters\\Fall 2026\\CS228\\Project\\228MFR\\runs\\prepared_abr_aligned"
+}

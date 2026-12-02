@@ -1,0 +1,21 @@
+{
+  "01_univariate_histograms": "Compare masked and unmasked image statistics to identify quality and resolution shifts before exclusions.",
+  "02_quality_boxplots": "Boxes show medians and spread by mask state; extreme points are listed separately in the IQR outlier audit.",
+  "03_correlations": "Correlations expose redundant image statistics; constant-feature correlations are undefined in the CSV and rendered as zero.",
+  "04_bivariate_scatter": "A fixed-seed sample of at most 5,000 images relates quality and geometry to mask labels without treating identity IDs as numeric features.",
+  "05_class_balance": "Imbalance motivates capped genuine pairs per identity, balanced impostor sampling, and macro identity error rates rather than image oversampling.",
+  "06_cleaning_and_overlap": "Training identities that also occur in verification are excluded before fitting any reduction or selecting thresholds.",
+  "07_preprocessing_examples": "Original and processed samples make cropping, padding, and alignment artifacts inspectable before baseline evaluation.",
+  "NM_error_quality": "Brightness-stratified errors suggest whether exposure may contribute to failures; this association is not a causal explanation.",
+  "NM_error_examples": "High-score impostor acceptances and low-score genuine rejections provide concrete cases for manual label, pose, occlusion, and alignment review.",
+  "NM_score_distributions": "Greater genuine/impostor separation makes verification easier; the marked operating threshold is selected only on calibration identities.",
+  "NM_roc": "The ROC displays discrimination while the marked test point evaluates the calibration-selected security operating point.",
+  "NM_far_frr": "Raising the acceptance threshold trades fewer false acceptances for more false rejections; test curves are diagnostic and never used for threshold choice.",
+  "NM_confusion_and_balance": "Integer confusion counts and pair class counts support every rate; balanced sampled pairs do not imply real-world genuine/impostor prevalence.",
+  "MM_error_quality": "Brightness-stratified errors suggest whether exposure may contribute to failures; this association is not a causal explanation.",
+  "MM_error_examples": "High-score impostor acceptances and low-score genuine rejections provide concrete cases for manual label, pose, occlusion, and alignment review.",
+  "MM_score_distributions": "Greater genuine/impostor separation makes verification easier; the marked operating threshold is selected only on calibration identities.",
+  "MM_roc": "The ROC displays discrimination while the marked test point evaluates the calibration-selected security operating point.",
+  "MM_far_frr": "Raising the acceptance threshold trades fewer false acceptances for more false rejections; test curves are diagnostic and never used for threshold choice.",
+  "MM_confusion_and_balance": "Integer confusion counts and pair class counts support every rate; balanced sampled pairs do not imply real-world genuine/impostor prevalence."
+}

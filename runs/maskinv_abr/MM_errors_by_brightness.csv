@@ -1,0 +1,5 @@
+genuine,brightness_bin,errors,pairs,error_rate
+0,lower-mid,0,2,0.0
+0,upper-mid,0,2,0.0
+1,lower-mid,0,1,0.0
+1,upper-mid,2,3,0.6666666666666666
